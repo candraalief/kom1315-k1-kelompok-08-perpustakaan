@@ -1,7 +1,8 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { backfillContactBatch, contactBackfillJobCount } from "@/modules/access/lib/contact-backfill.mjs";
+import { FieldEncryptionConfigurationError, validateDataEncryptionKey } from "@/lib/field-encryption.mjs";
+import { backfillContactBatch, ContactBackfillError, contactBackfillJobCount } from "@/modules/access/lib/contact-backfill.mjs";
 import { adminTelephoneEncryption } from "@/modules/access/lib/admin-telephone-crypto.mjs";
 import { encryptWhatsApp } from "@/modules/access/lib/whatsapp-crypto.mjs";
 import { recordAuditEvent } from "@/modules/access/lib/audit";
@@ -994,11 +995,17 @@ export async function convertLegacyContacts(job: number, afterId: number | null)
   }
 
   try {
+    validateDataEncryptionKey();
     const result = await backfillContactBatch(getServerSupabaseClient(), job, afterId);
-    return { ...result, jobCount: contactBackfillJobCount };
+    return { ok: true as const, ...result, jobCount: contactBackfillJobCount };
   } catch (error) {
     console.error("Contact conversion failed", error instanceof Error ? error.message : "unknown");
-    throw new Error("Konversi gagal. Periksa migrasi Supabase dan konfigurasi kunci.");
+    return {
+      ok: false as const,
+      error: error instanceof FieldEncryptionConfigurationError || error instanceof ContactBackfillError
+        ? error.message
+        : "Konversi gagal di server. Periksa Vercel Runtime Logs.",
+    };
   }
 }
 

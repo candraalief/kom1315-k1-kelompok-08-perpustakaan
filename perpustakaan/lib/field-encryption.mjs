@@ -4,12 +4,14 @@ const versionSalt = Buffer.from("perpustakaan:field-encryption:v1");
 const nonceLength = 12;
 const tagLength = 16;
 
-function masterKey() {
-  const value = process.env.DATA_ENCRYPTION_KEY;
+export class FieldEncryptionConfigurationError extends Error {}
+
+export function validateDataEncryptionKey() {
+  const value = process.env.DATA_ENCRYPTION_KEY?.trim();
   if (!value || !/^[a-f0-9]{64}$/i.test(value)) {
-    throw new Error("DATA_ENCRYPTION_KEY harus berisi 32 byte dalam format hex.");
+    throw new FieldEncryptionConfigurationError("DATA_ENCRYPTION_KEY harus berisi 32 byte dalam format hex.");
   }
-  return Buffer.from(value, "hex");
+  return value;
 }
 
 /**
@@ -20,7 +22,7 @@ export function createFieldEncryption(field, prefix = "enc:v1:") {
   const context = Buffer.from(field, "utf8");
 
   function fieldKey() {
-    return Buffer.from(hkdfSync("sha256", masterKey(), versionSalt, context, 32));
+    return Buffer.from(hkdfSync("sha256", Buffer.from(validateDataEncryptionKey(), "hex"), versionSalt, context, 32));
   }
 
   /** @param {string} value */

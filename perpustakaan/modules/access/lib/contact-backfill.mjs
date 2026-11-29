@@ -18,6 +18,8 @@ const jobs = [
   })),
 ];
 
+export class ContactBackfillError extends Error {}
+
 export const contactBackfillJobCount = jobs.length;
 
 /**
@@ -37,10 +39,12 @@ export async function backfillContactBatch(supabase, jobIndex, afterId) {
   if (afterId !== null) query = query.gt(job.id, afterId);
 
   const { data: rows, error } = await query;
-  if (job.table === "admin" && afterId === null && error?.code === "42703") {
+  if (job.table === "admin" && afterId === null && error && ["42703", "PGRST204"].includes(error.code)) {
     return { ...status, nextId: null };
   }
-  if (error) throw new Error(`Gagal membaca ${job.table}.${job.column} (${error.code}).`);
+  if (error) {
+    throw new ContactBackfillError(`Supabase gagal membaca ${job.table}.${job.column} (kode ${error.code || "tidak tersedia"}).`);
+  }
   if (!rows?.length) return { ...status, nextId: null };
 
   let lastId = afterId;
@@ -53,7 +57,13 @@ export async function backfillContactBatch(supabase, jobIndex, afterId) {
 
     lastId = id;
     if (number === null || number === "" || job.crypto.isEncrypted(number)) {
-      job.crypto.decrypt(number);
+      try {
+        job.crypto.decrypt(number);
+      } catch {
+        throw new ContactBackfillError(
+          `Ciphertext pada ${job.table}.${job.column} gagal dibuka. Cocokkan kunci Vercel dengan kunci yang dipakai saat nomor dienkripsi.`
+        );
+      }
       status.unchanged += 1;
       continue;
     }
@@ -67,7 +77,22 @@ export async function backfillContactBatch(supabase, jobIndex, afterId) {
       p_expected: number,
       p_ciphertext: job.crypto.encrypt(number),
     });
-    if (updateError) throw new Error(`Gagal menyimpan ${job.table}.${job.column} (${updateError.code}).`);
+    if (updateError) {
+      const code = updateError.code;
+      if (code === "PGRST202" || code === "42883") {
+        throw new ContactBackfillError(
+          `Fungsi ${job.rpc} belum tersedia. Jalankan SQL pemasangan di proyek Supabase yang dipakai Vercel.`
+        );
+      }
+      if (code === "42501") {
+        throw new ContactBackfillError(
+          `Supabase menolak izin untuk ${job.rpc}. Periksa izin service_role dan kredensial server Vercel.`
+        );
+      }
+      throw new ContactBackfillError(
+        `Supabase gagal menyimpan ${job.table}.${job.column} (kode ${code || "tidak tersedia"}).`
+      );
+    }
     if (updated) status.encrypted += 1;
     else status.conflicts += 1;
   }

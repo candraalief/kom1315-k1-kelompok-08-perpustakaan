@@ -22,6 +22,10 @@ export function ConvertLegacyContacts() {
       let cursor: number | null = null;
       for (;;) {
         const result = await convertLegacyContacts(job, cursor);
+        if (!result.ok) {
+          setMessage(result.error);
+          return;
+        }
         current.encrypted += result.encrypted;
         current.unchanged += result.unchanged;
         current.conflicts += result.conflicts;
@@ -37,7 +41,7 @@ export function ConvertLegacyContacts() {
         ? "Selesai. Jalankan ulang untuk memeriksa data yang berubah bersamaan."
         : "Konversi selesai.");
     } catch {
-      setMessage("Konversi terhenti. Periksa migrasi Supabase dan kunci, lalu jalankan lagi.");
+      setMessage("Permintaan konversi terputus. Muat ulang halaman dan pastikan lu masih login sebagai superadmin.");
     } finally {
       setRunning(false);
       setConfirmed(false);
