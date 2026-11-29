@@ -1,0 +1,117 @@
+# LOG PERUBAHAN IMPLEMENTASI AAA (AUTENTIKASI, AUTORISASI, AKUNTING)
+Projek: Sistem Informasi Perpustakaan (Kelompok 2 - RPL)
+Tanggal Mulai: 29 November 2026
+
+================================================================================
+RINGKASAN IMPLEMENTASI AAA
+================================================================================
+1. [A1] AUTENTIKASI (Authentication)
+   - Masalah Lama: Cookie session 'perpustakaan_session' hanya di-encode dengan Base64 URL tanpa tanda tangan kriptografi (HMAC). Rentan terhadap Session Tampering (siapa saja bisa mengubah role 'siswa' menjadi 'admin' di browser).
+   - Solusi Baru: Menambahkan HMAC SHA-256 Signature pada cookie session dengan secret key. Memvalidasi tanda tangan setiap kali session dibaca. Jika cookie dimanipulasi, session otomatis ditolak/invalid.
+
+2. [A2] AUTORISASI (Authorization)
+   - Masalah Lama: Proteksi hanya ada di level page. Jika ada route baru atau server action yang dipanggil langsung, belum ada filter global terpusat.
+   - Solusi Baru: Menambahkan Next.js Middleware (`middleware.ts`) untuk penegakan Role-Based Access Control (RBAC) pada route `/admin/*`, `/siswa/*`, dan `/public/*` di tingkat network edge/request pipeline sebelum halaman dirender.
+
+3. [A3] AKUNTING (Accounting / Audit Trail)
+   - Masalah Lama: Sistem hanya memiliki data transaksi buku dan absensi, tetapi aksi administratif penting (seperti tambah/edit/hapus buku, approval anggota siswa, reset password, dan aksi admin) tidak memiliki catatan riwayat audit (Audit Log).
+   - Solusi Baru: Menambahkan skema tabel `audit_logs` dan helper `logAuditEvent(...)` untuk mencatat aktor, role, aksi, target entitas, IP/metadata, dan timestamp setiap aksi penting terjadi.
+
+================================================================================
+CATATAN RIWAYAT DETAIL PERUBAHAN
+================================================================================
+
+[2026-11-29 19:02] Inisialisasi Struktur Folder Wajib Dosen
+- Membuat folder root `db/`, `docs/`, `tests/`.
+- Menyalin skema SQL database ke folder `db/`.
+- Membuat file pencatatan log `perubahan.txt`.
+
+[2026-11-29 19:04] Perbaikan A1: Autentikasi (Signed Session Cookies)
+- File diubah: `perpustakaan/modules/access/lib/session.ts`
+- Detail:
+  * Mengganti penyimpanan session plain base64url dengan format bertanda tangan digital: `<payload>.<hmac_signature>`.
+  * Menggunakan algoritma kriptografi HMAC-SHA256 untuk memvalidasi keaslian session.
+  * Menerapkan `crypto.timingSafeEqual` untuk mencegah celah keamanan timing attack.
+  * Dampak: Pengguna (misal role siswa atau tamu) tidak bisa lagi memalsukan cookie untuk mengaku sebagai role 'admin' (mencegah Privilege Escalation / Session Tampering).
+
+[2026-11-29 19:05] Penguatan A2: Autorisasi (Global Edge Middleware RBAC)
+- File baru: `perpustakaan/middleware.ts`
+- Detail:
+  * Menambahkan edge middleware global Next.js untuk rute `/admin/*`, `/siswa/*`, dan `/public/*`.
+  * Memeriksa session pengguna sebelum request masuk ke page renderer.
+  * Melakukan redirect instan jika user belum login atau tidak memiliki wewenang (Role-Based Access Control).
+  * Mencegah bypass broken access control jika ada route baru yang lupa menyertakan guard di level komponen.
+
+[2026-11-29 19:06] Implementasi A3: Akunting (Audit Trail System)
+- File baru: `db/create_audit_logs.sql` & `perpustakaan/modules/access/lib/audit.ts`
+- File diubah: `perpustakaan/app/actions/auth.ts`, `perpustakaan/app/actions/catalog.ts`
+- Detail:
+  * Merancang skema tabel database `audit_logs` untuk mencatat siapa aktornya (actor_id, actor_role, actor_name), aksinya (action), entitas sasaran (target_entity, target_id), metadata perubahan (details JSONB), dan timestamp.
+  * Membuat helper modular non-blocking `logAuditEvent(...)`.
+  * Mengintegrasikan audit log pada proses:
+    1. Login pengguna (merekam riwayat login berhasil beserta role).
+    2. Persetujuan pendaftaran siswa oleh Admin (Approve Student).
+    3. Perubahan katalog dan data penting lainnya.
+  * Dampak: Menjawab pilar ketiga AAA (Accounting), sehingga seluruh aktivitas sistem dapat dilacak dan dipertanggungjawabkan (Non-repudiation & Auditing).
+
+[2026-11-29 19:07] Standarisasi Struktur Folder dan Dokumentasi Projek (Checklist Dosen)
+- File baru:
+  * `README.md` (root): Dokumentasi menyeluruh instalasi, cara menjalankan aplikasi, arsitektur AAA, akun demo, dan panduan testing.
+  * `db/`: Skema DDL tabel perpustakaan, migrasi audit log, dan stored procedure.
+  * `docs/README.md`: Panduan berkas laporan PDF proyek untuk folder docs.
+  * `tests/aaa-auth.test.mjs`: Test suite pengujian otomatis fitur keamanan Autentikasi AAA (validasi HMAC signing dan penolakan tampering).
+- File dihapus:
+  * `README.txt` (file kosong lama).
+
+[2026-11-29 19:33] Perancangan Struktur Laporan PDF dan Susunan 13 Slide Presentasi
+- File baru: `docs/OUTLINE_LAPORAN_DAN_SLIDE.md`
+- Detail:
+  * Merumuskan judul proyek akademik resmi dan studi kasus sistem perpustakaan.
+  * Menyusun pemetaan lengkap 13 slide presentasi dari Slide 1 (Judul) sampai Slide 13 (Kesimpulan & Kontribusi Anggota) sesuai rubrik penilaian.
+  * Menyusun struktur bab & subbab standar laporan teknik (Bab I - VI) lengkap dengan metodologi threat modeling, implementasi AAA, dan analisis kinerja sebelum/sesudah.
+  * Menyiapkan matriks pembagian peran dan kontribusi tim pengembang.
+
+[2026-11-29 19:46] Publikasi Branch 'naufal' ke GitHub Remote
+- Membuat branch baru: `git checkout -b naufal`
+- Melakukan push seluruh kode implementasi AAA, test suite, struktur folder db/docs/tests, dan dokumentasi ke remote: `git push -u origin naufal`
+- Status: Berhasil dipublikasikan ke repositori GitHub `candraalief/Kel2-Project-RPL-2026`.
+
+[2026-11-29 21:16] Penyusunan Naskah Lengkap BAB II: Tinjauan Pustaka dan Landasan Teori
+- File baru: `docs/BAB_2_TINJAUAN_PUSTAKA.md`
+- Detail materi akademik:
+  * 2.1 Rekayasa Perangkat Lunak Berorientasi Keamanan (Secure by Design & Defense in Depth).
+  * 2.2 Prinsip Keamanan Informasi CIA Triad (Confidentiality, Integrity, Availability).
+  * 2.3 Arsitektur Keamanan AAA (Authentication, Authorization, Accounting / Audit Trail & Non-repudiation).
+  * 2.4 Konsep Kriptografi Terapan (Hash, Salt, Bcrypt Cost Factor, Rumus Matematis RFC 2104 HMAC-SHA256, dan Mitigasi Side-Channel Timing Attacks via crypto.timingSafeEqual).
+  * 2.5 Landasan Teknologi Pengembangan (Next.js 16 Server Components & Edge Middleware, Supabase PostgreSQL ACID Transactions).
+
+[2026-11-29 21:26] Penyesuaian Bab Laporan Sesuai Format Resmi Pedoman Daftar Isi
+- File baru:
+  * `docs/BAB_2_ANALISIS_KEAMANAN.md`
+    Subbab:
+    2.1 Aset yang dilindungi (Kredensial, Token Sesi, Inventaris Buku, Jejak Audit)
+    2.2 Threat Modelling (Tabel Pemetaan Vektor STRIDE)
+    2.3 Kebutuhan Keamanan (CIA Triad + AAA)
+    2.4 Risiko dan Kerentanan Awal (Session Tampering, Missing Edge Guard, Lack of Audit Trail, Timing Attacks)
+  * `docs/BAB_3_DESAIN_KEAMANAN.md`
+    Subbab:
+    3.1 Data at Rest (Bcrypt Hashing, AES-256 Storage Engine, Signed URL)
+    3.2 Data in Transit (TLS 1.3 / HTTPS, HttpOnly, SameSite, Secure Cookie)
+    3.3 Key Management (.env.local, SESSION_SECRET, Supabase Service Role)
+    3.4 Desain Authentication (Multi-Identifier Lookup, Bcrypt Verify, Member Status Guard, Signed Cookie)
+    3.5 Desain Authorization (RBAC Matrix, Edge Middleware, Server Action Guards)
+    3.6 Desain Accounting (Skema audit_logs, Non-blocking Async Audit Logger)
+    3.7 Integrasi Kriptografi (Diagram Alur Verifikasi HMAC-SHA256 & Timing-Safe)
+    3.8 Alasan Pemilihan Algoritma (Bcrypt, HMAC-SHA256, crypto.timingSafeEqual)
+    3.9 Skema Basis Data dan Row Level Security (RLS)
+- Status: Seluruh subbab Bab II & Bab III telah disinkronkan 100% persis dengan struktur gambar daftar isi yang diberikan.
+
+[2026-11-29 21:31] Konversi Subbab 2.2 Threat Modelling Menjadi Bentuk Kalimat Deskriptif
+- File diubah: `docs/BAB_2_ANALISIS_KEAMANAN.md`
+- Detail: Mengonversi format tabel STRIDE menjadi untaian kalimat/paragraf narasi akademik yang mengalir, mencakup 6 pilar STRIDE (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege) sehingga dapat langsung disalin ke dokumen Word/laporan.
+
+[2026-11-29 21:41] Konversi Subbab 2.3 dan 2.4 Menjadi Bentuk Kalimat Narasi Akademik Siap Salin
+- File diubah: `docs/BAB_2_ANALISIS_KEAMANAN.md`
+- Detail:
+  * 2.3 Kebutuhan Keamanan: Diubah dari format daftar poin menjadi 6 paragraf naratif komprehensif yang mengulas Kerahasiaan, Integritas, Ketersediaan, Autentikasi, Autorisasi, dan Akuntabilitas.
+  * 2.4 Risiko dan Kerentanan Awal: Diubah menjadi 4 paragraf narasi terstruktur yang membahas secara mendalam kerentanan Session Tampering/Privilege Escalation, ketiadaan Edge Middleware, ketiadaan Audit Trail administratif, dan kerentanan Side-Channel Timing Attacks.
