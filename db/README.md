@@ -8,7 +8,8 @@ Untuk Supabase baru, jalankan file berikut secara berurutan melalui **SQL Editor
 4. [20261129000001_auth_attempt_limits.sql](../perpustakaan/supabase/migrations/20261129000001_auth_attempt_limits.sql) memasang batas percobaan login dan pendaftaran. Terapkan sebelum menjalankan versi baru.
 5. [20261129000002_audit_logs.sql](../perpustakaan/supabase/migrations/20261129000002_audit_logs.sql) membuat log Accounting.
 6. [20261129000003_expand_audit_logs.sql](../perpustakaan/supabase/migrations/20261129000003_expand_audit_logs.sql) menambah cakupan log dan mempertahankan entri lama.
-7. [inject_demo_presentasi.sql](../perpustakaan/supabase/sql/inject_demo_presentasi.sql) mengisi akun, buku, dan transaksi dummy untuk pengujian serta demo.
+7. [20261129000004_student_password_reset.sql](../perpustakaan/supabase/migrations/20261129000004_student_password_reset.sql) memasang pemulihan password melalui email.
+8. [inject_demo_presentasi.sql](../perpustakaan/supabase/sql/inject_demo_presentasi.sql) mengisi akun, buku, dan transaksi dummy untuk pengujian serta demo.
 
 ## Akun demo
 
@@ -47,3 +48,17 @@ bebas. Percobaan yang dihentikan rate limiter tidak menuju verifikasi kredensial
 Jika penulisan log gagal, server melaporkan kegagalan dan tetap menyelesaikan alur utama.
 Audit mencakup tindakan yang melalui aplikasi. Perubahan langsung lewat SQL Editor tidak
 memicu pencatatan ini.
+
+## Reset password melalui email
+
+1. Terapkan migrasi reset password sebelum menerbitkan versi aplikasi ini.
+2. Pada environment server Vercel, isi `EmailSMTP_USER` dengan alamat Gmail pengirim
+   dan `EmailSMTP_KEY` dengan App Password Gmail. Untuk domain khusus, atur
+   `APP_URL` ke origin HTTPS aplikasi. Jika kosong, server memakai domain produksi Vercel.
+3. Di **Admin → Anggota**, pilih akun aktif, buka **Reset password**, lalu konfirmasi
+   kepemilikan alamat email setelah memeriksa identitas siswa. Klik **Kirim tautan**.
+4. Setelah alamat dikonfirmasi, siswa juga dapat meminta reset melalui **Lupa password**.
+   Perubahan alamat menghapus konfirmasi dan perlu diperiksa ulang oleh admin.
+
+Tautan berlaku 15 menit dan hanya bisa dipakai sekali. Reset berhasil mengubah hash
+password, mencabut sesi lama, dan mencatat peristiwa audit.

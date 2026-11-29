@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useActionState, useCallback, useEffect, useRef, useState, useTransition, type ChangeEvent, type ReactNode } from "react";
 import {
   approveSiswaRegistration,
-  clearSiswaPassword,
+  sendResetEmailByAdmin,
   createSiswaByAdmin,
   deactivateSiswaByAdmin,
   deleteSiswaByAdmin,
@@ -37,10 +37,6 @@ const initialActionState: SiswaAdminActionState = {
   error: "",
   success: "",
 };
-
-function isPending(siswa: SiswaAccount) {
-  return siswa.status_keanggotaan === "menunggu_verifikasi";
-}
 
 function statusLabel(status: string | null) {
   if (status === "aktif") {
@@ -170,9 +166,6 @@ export function AdminMembers({
   const [approveNotice, setApproveNotice] = useState(false);
   const [rejectNotice, setRejectNotice] = useState(false);
   const [updatedSiswa, setUpdatedSiswa] = useState<Record<number, SiswaAccount>>({});
-  const [resetPasswordIds, setResetPasswordIds] = useState<Set<number>>(
-    () => new Set()
-  );
   const {
     loadingKey: loadingTab,
     startLoading: startTabLoading,
@@ -321,23 +314,13 @@ export function AdminMembers({
   }
 
   function isResetPasswordDisabled(item: SiswaAccount) {
-    return (
-      isPending(item) ||
-      !item.password_tersedia ||
-      resetPasswordIds.has(item.id_siswa)
-    );
+    return item.status_keanggotaan !== "aktif" || !item.email;
   }
 
   function resetPasswordTitle(item: SiswaAccount) {
-    if (isPending(item)) {
-      return "Reset password aktif setelah akun diverifikasi";
-    }
-
-    if (!item.password_tersedia || resetPasswordIds.has(item.id_siswa)) {
-      return "Password sudah direset";
-    }
-
-    return "Reset password";
+    return isResetPasswordDisabled(item)
+      ? "Reset email tersedia untuk akun aktif dengan alamat email"
+      : "Kirim tautan reset password";
   }
 
   function handleSiswaUpdated(siswa: SiswaAccount) {
@@ -617,11 +600,6 @@ export function AdminMembers({
           siswa={resetSiswa}
           onClose={() => setResetSiswa(null)}
           onSuccess={() => {
-            setResetPasswordIds((currentIds) => {
-              const nextIds = new Set(currentIds);
-              nextIds.add(resetSiswa.id_siswa);
-              return nextIds;
-            });
             setResetSiswa(null);
             setResetNotice(true);
           }}
@@ -659,7 +637,7 @@ export function AdminMembers({
       ) : null}
       {resetNotice ? (
         <ActionToast
-          message="Reset password berhasil"
+          message="Email reset berhasil dikirim"
           onClose={() => setResetNotice(false)}
         />
       ) : null}
@@ -883,12 +861,14 @@ function ResetPasswordModal({
 }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
+  const [verified, setVerified] = useState(false);
 
   function handleReset() {
     setError("");
     startTransition(async () => {
       try {
-        await clearSiswaPassword(siswa.id_siswa);
+        if (!verified || !siswa.email) return;
+        await sendResetEmailByAdmin(siswa.id_siswa, siswa.email);
         onSuccess();
       } catch (resetError) {
         setError(
@@ -913,7 +893,7 @@ function ResetPasswordModal({
           <div>
             <h2 className="text-xl font-semibold text-black">Reset Password</h2>
             <p className="mt-2 text-sm text-slate-500">
-              Password akan dikosongkan agar siswa bisa membuat password baru.
+              Tautan reset yang berlaku 15 menit akan dikirim ke email siswa.
             </p>
           </div>
           <button
@@ -937,6 +917,16 @@ function ResetPasswordModal({
           </p>
         </div>
 
+        <label className="mt-4 flex items-start gap-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={verified}
+            onChange={(event) => setVerified(event.currentTarget.checked)}
+          />
+          Saya sudah memeriksa identitas siswa dan mengonfirmasi bahwa email
+          {siswa.email ? ` ${siswa.email} ` : " terdaftar "}adalah miliknya.
+        </label>
+
         {error ? (
           <p className="mt-4 break-words rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {error}
@@ -955,10 +945,10 @@ function ResetPasswordModal({
           <button
             type="button"
             onClick={handleReset}
-            disabled={isPending}
+            disabled={isPending || !verified || !siswa.email}
             className="inline-flex h-11 w-full min-w-20 items-center justify-center rounded-lg bg-[#020016] px-5 text-sm font-semibold text-white transition hover:bg-[#10102a] disabled:cursor-not-allowed disabled:bg-zinc-400 sm:w-auto"
           >
-            {isPending ? "Memproses..." : "Ya"}
+            {isPending ? "Mengirim..." : "Kirim tautan"}
           </button>
         </div>
       </section>
@@ -1302,7 +1292,7 @@ function SiswaDetail({ siswa }: { siswa: SiswaAccount }) {
       <DetailItem label="Status Keanggotaan" value={statusLabel(siswa.status_keanggotaan)} />
       <DetailItem
         label="Password"
-        value={siswa.password_tersedia ? "Sudah diatur" : "Belum diatur / dikosongkan"}
+        value={siswa.password_tersedia ? "Sudah diatur" : "Belum diatur"}
       />
     </div>
   );

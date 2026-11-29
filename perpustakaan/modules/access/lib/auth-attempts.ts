@@ -16,7 +16,7 @@ type AttemptResult = {
 
 export const ATTEMPT_LIMIT_MESSAGE = "Batas percobaan tercapai.";
 
-export async function takeAuthAttempt(flow: "login" | "signup" | "public") {
+export async function takeAuthAttempt(flow: "login" | "signup" | "public" | "password-reset-request" | "password-reset-consume") {
   const requestHeaders = await headers();
   const clientIp = process.env.VERCEL === "1"
     ? requestHeaders.get("x-vercel-forwarded-for")?.trim()

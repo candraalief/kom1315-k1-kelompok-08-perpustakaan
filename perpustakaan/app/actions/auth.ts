@@ -9,10 +9,11 @@ import {
 } from "@/modules/access/lib/auth-attempts";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { hashResetToken, isResetEmail, sendStudentPasswordReset } from "@/modules/access/lib/student-password-reset";
 import { getServerSupabaseClient } from "@/lib/supabase-server";
 import {
   findSessionUserByCredentials,
-  findSiswaAccountByIdentifier,
 } from "@/modules/access/lib/database-auth";
 import {
   registerSiswaAccount,
@@ -724,132 +725,97 @@ export async function updateSiswaPassword(siswaId: number, formData: FormData) {
   revalidatePath("/admin");
 }
 
-export async function clearSiswaPassword(siswaId: number) {
-  const sessionUser = await getSessionUser();
-
-  if (!sessionUser || sessionUser.role !== "admin") {
-    throw new Error("Unauthorized");
+export async function sendResetEmailByAdmin(studentId: number, confirmedEmail: string) {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Unauthorized");
+  if (!Number.isInteger(studentId) || typeof confirmedEmail !== "string" ||
+      !isResetEmail(confirmedEmail)) {
+    throw new Error("Alamat email siswa tidak valid.");
   }
 
-  const supabase = getServerSupabaseClient();
-
-  const { error, count } = await supabase
+  const { count, error } = await getServerSupabaseClient()
     .from("siswa")
-    .update({ password: null } as never, { count: "exact" })
-    .eq("id_siswa", siswaId);
+    .update({ recovery_email: confirmedEmail.toLowerCase() } as never, { count: "exact" })
+    .eq("id_siswa", studentId)
+    .eq("status_keanggotaan", "aktif")
+    .eq("email", confirmedEmail);
 
-  if (error) {
-    throw new Error(`Failed to clear siswa password: ${error.message}`);
+  if (error || !count) throw new Error("Akun atau email siswa sudah berubah.");
+  if (!(await sendStudentPasswordReset(studentId, confirmedEmail))) {
+    throw new Error("Permintaan sebelumnya masih baru. Coba lagi dalam satu menit.");
   }
-
-  if (count) {
-    await recordAuditEvent({
-      event: "STUDENT_PASSWORD_CLEARED",
-      target: { type: "student", id: siswaId },
-      actor: sessionUser,
-    });
-  }
-
-  revalidatePath("/admin/anggota");
 }
 
-export async function resetSiswaPassword(
-  _prevState: PasswordResetState | undefined,
+export async function requestSiswaPasswordReset(
+  _prevState: PasswordResetState,
   formData: FormData
-) {
-  const identifier = String(formData.get("identifier") ?? "").trim();
-  const currentPassword = String(formData.get("current_password") ?? "");
-  const newPassword = String(formData.get("new_password") ?? "");
-  const confirmPassword = String(formData.get("confirm_password") ?? "");
-
-  if (!identifier || !newPassword || !confirmPassword) {
-    return {
-      error: "Identifier, password baru, dan konfirmasi password wajib diisi.",
-      success: "",
-    };
-  }
-
-  if (newPassword.length < 8) {
-    return {
-      error: "Password baru minimal 8 karakter.",
-      success: "",
-    };
-  }
-
-  if (newPassword !== confirmPassword) {
-    return {
-      error: "Konfirmasi password baru belum sama.",
-      success: "",
-    };
+): Promise<PasswordResetState> {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (!isResetEmail(email)) {
+    return { error: "Masukkan alamat email yang valid.", success: "" };
   }
 
   try {
-    const siswa = await findSiswaAccountByIdentifier(identifier);
+    const { allowed } = await takeAuthAttempt("password-reset-request");
+    if (!allowed) return { error: "Terlalu banyak percobaan. Coba lagi dalam 30 detik.", success: "" };
 
-    if (!siswa) {
-      return {
-        error: "Akun siswa tidak ditemukan.",
-        success: "",
-      };
-    }
-
-    if (siswa.status_keanggotaan !== "aktif") {
-      return {
-        error:
-          "Akun siswa belum aktif. Hubungi admin perpustakaan untuk verifikasi akun.",
-        success: "",
-      };
-    }
-
-    if (siswa.password) {
-      const isCurrentPasswordValid = await bcrypt.compare(
-        currentPassword,
-        siswa.password
-      );
-
-      if (!currentPassword || !isCurrentPasswordValid) {
-        return {
-          error:
-            "Password lama wajib benar. Jika lupa, minta admin perpustakaan mengosongkan password akunmu terlebih dahulu.",
-          success: "",
-        };
+    after(async () => {
+      try {
+        const { data, error } = await getServerSupabaseClient()
+          .from("siswa")
+          .select("id_siswa, email")
+          .eq("recovery_email", email)
+          .eq("status_keanggotaan", "aktif")
+          .maybeSingle<{ id_siswa: number; email: string }>();
+        if (error) throw error;
+        if (data) await sendStudentPasswordReset(data.id_siswa, data.email);
+      } catch {
+        console.error("Password reset email processing failed");
       }
-    }
-
-    const passwordHash = await bcrypt.hash(newPassword, 10);
-    const supabase = getServerSupabaseClient();
-
-    const { error, count } = await supabase
-      .from("siswa")
-      .update({ password: passwordHash } as never, { count: "exact" })
-      .eq("id_siswa", siswa.id_siswa);
-
-    if (error) {
-      throw new Error(`Failed to reset siswa password: ${error.message}`);
-    }
-
-    if (count) {
-      await recordAuditEvent({
-        event: "STUDENT_PASSWORD_RESET",
-        target: { type: "student", id: siswa.id_siswa },
-      });
-    }
-
+    });
     return {
       error: "",
-      success:
-        "Password berhasil diperbarui. Silakan kembali ke halaman login dan masuk dengan password baru.",
+      success: "Jika email cocok dengan akun aktif dan sudah dikonfirmasi, tautan reset akan dikirim.",
     };
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Terjadi kesalahan saat memperbarui password.";
+  } catch {
+    return { error: "Layanan reset belum tersedia. Coba lagi nanti.", success: "" };
+  }
+}
 
-    return {
-      error: message,
-      success: "",
-    };
+export async function resetSiswaPassword(
+  _prevState: PasswordResetState,
+  formData: FormData
+): Promise<PasswordResetState> {
+  const token = String(formData.get("token") ?? "");
+  const password = String(formData.get("new_password") ?? "");
+  const confirmation = String(formData.get("confirm_password") ?? "");
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    return { error: "Tautan reset tidak valid atau sudah kedaluwarsa.", success: "" };
+  }
+  if (password.length < 8 || Buffer.byteLength(password, "utf8") > 72) {
+    return { error: "Gunakan minimal 8 karakter dan maksimal 72 byte.", success: "" };
+  }
+  if (password !== confirmation) return { error: "Konfirmasi password belum sama.", success: "" };
+
+  try {
+    const { allowed } = await takeAuthAttempt("password-reset-consume");
+    if (!allowed) return { error: "Terlalu banyak percobaan. Coba lagi dalam 30 detik.", success: "" };
+
+    const { data: studentId, error } = await getServerSupabaseClient().rpc(
+      "consume_student_password_reset",
+      { p_token_hash: hashResetToken(token), p_password_hash: await bcrypt.hash(password, 10) } as never
+    );
+    if (error) throw error;
+    if (typeof studentId !== "number") {
+      return { error: "Tautan reset tidak valid atau sudah kedaluwarsa.", success: "" };
+    }
+    await recordAuditEvent({
+      event: "STUDENT_PASSWORD_RESET",
+      target: { type: "student", id: studentId },
+    });
+    return { error: "", success: "Password berhasil diganti. Silakan login kembali." };
+  } catch {
+    return { error: "Layanan reset belum tersedia. Coba lagi nanti.", success: "" };
   }
 }
 
