@@ -9,7 +9,10 @@ export async function requireRole(role: UserRole) {
   }
 
   if (sessionUser.role !== role) {
-    redirect(getDashboardPath(sessionUser.role));
+    const destination = role === "admin" && sessionUser.role === "siswa"
+      ? "/mengalihkan"
+      : getDashboardPath(sessionUser.role);
+    redirect(destination);
   }
 
   return sessionUser;
