@@ -1,6 +1,6 @@
 # Perbandingan keamanan AAA — Perpustakaan SMAN 10 Bogor
 
-Perbandingan ini menggunakan commit awal `3af21c7` dan versi dengan perbaikan AAA pada commit `07cb27f`. Bukti perilaku berasal dari pengujian lokal dengan akun dan data dummy.
+Perbandingan ini menggunakan commit awal `3af21c7` dan versi dengan perbaikan AAA pada commit `865a689`. Bukti perilaku berasal dari pengujian lokal dengan akun dan data dummy.
 
 | Pilar | Sebelum | Sesudah dan bukti |
 | --- | --- | --- |
