@@ -93,16 +93,14 @@ Buka http://localhost:3000. Untuk mode production: `npm run build` lalu `npm run
 
 ## Akun demo
 
-Akun berikut dibuat oleh `inject_demo_presentasi.sql` dan hanya berisi data dummy. Semuanya memakai password dummy yang sama, tertulis pada komentar di bagian atas file seed tersebut.
+Akun berikut hanya berisi data dummy untuk pengujian dan demo.
 
-| Peran | Username | Keterangan |
+| Peran | Username | Password |
 |---|---|---|
-| Superadmin | `superadmin` | Mengelola akun admin lain (`id_admin = 0`) |
-| Admin | `demo_admin` | Admin biasa, tidak bisa mengelola akun admin |
-| Siswa aktif | `demo_siswa` | Bisa masuk dan melihat peminjaman sendiri |
-| Siswa aktif | `demo_siswa_dua` | Siswa kedua untuk skenario peminjaman |
-| Siswa menunggu verifikasi | `demo_pending` | Login ditolak sampai disetujui admin |
-| Publik | (tanpa username) | Tombol **Masuk sebagai publik**. Bila tabel `public_session_settings` kosong, password bawaannya `public` |
+| Superadmin | `superadmin` | `candra123` |
+| Admin | `admin` | `naufal123` |
+| Siswa aktif | `siswadummy` | `lazarus123` |
+| Publik | (tanpa username, tombol **Masuk sebagai publik**) | `wafi123` |
 
 Cara masuk: admin dan siswa memakai satu form di halaman utama (`/`), sistem menentukan perannya dari akun. Mode publik lewat tombol **Masuk sebagai publik** di bawah form.
 
