@@ -78,13 +78,9 @@ Admin dan siswa tetap melihat nomor sesuai hak akses aplikasi. Pencarian angka p
 2. Terapkan [migrasi WhatsApp](../perpustakaan/supabase/migrations/20261130000000_encrypt_legacy_whatsapp.sql)
    jika belum terpasang, dan [migrasi telepon admin](../perpustakaan/supabase/migrations/20261130000001_encrypt_legacy_admin_telephone.sql)
    melalui SQL Editor. Lalu deploy versi aplikasi ini.
-3. Di aplikasi yang sudah ter-deploy, masuk sebagai superadmin dan buka **Admin → Profil → Konversi nomor lama**.
-   Centang konfirmasi, lalu klik **Konversi nomor lama**. Server menggunakan kunci dan
-   kredensial yang sudah terpasang di Vercel. Biarkan halaman terbuka sampai proses selesai.
-
-   Untuk pengembangan lokal, ada juga perintah berikut dari `perpustakaan/`.
-   Environment lokal harus berisi URL Supabase tujuan, kredensial server, dan kunci yang sama
-   dengan deployment.
+3. Untuk instalasi dengan nomor lama, jalankan konversi satu kali dari folder
+   `perpustakaan/` setelah versi baru aktif. Gunakan URL Supabase tujuan,
+   kredensial server, dan kunci yang sama dengan deployment.
 
    ```bash
    node --env-file=.env.local scripts/encrypt-legacy-contact-data.mjs

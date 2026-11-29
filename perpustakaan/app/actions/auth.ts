@@ -1,8 +1,6 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { FieldEncryptionConfigurationError, validateDataEncryptionKey } from "@/lib/field-encryption.mjs";
-import { backfillContactBatch, ContactBackfillError, contactBackfillJobCount } from "@/modules/access/lib/contact-backfill.mjs";
 import { adminTelephoneEncryption } from "@/modules/access/lib/admin-telephone-crypto.mjs";
 import { encryptWhatsApp } from "@/modules/access/lib/whatsapp-crypto.mjs";
 import { recordAuditEvent } from "@/modules/access/lib/audit";
@@ -982,31 +980,6 @@ function normalizeUsername(value: FormDataEntryValue | null) {
 
 function isSuperAdmin(sessionUser: SessionUser | null): sessionUser is SessionUser {
   return Boolean(sessionUser && sessionUser.role === "admin" && sessionUser.id === 0);
-}
-
-export async function convertLegacyContacts(job: number, afterId: number | null) {
-  if (!isSuperAdmin(await getSessionUser())) {
-    throw new Error("Konversi hanya tersedia untuk superadmin.");
-  }
-
-  if (!Number.isInteger(job) || job < 0 || job >= contactBackfillJobCount ||
-      (afterId !== null && !Number.isSafeInteger(afterId))) {
-    throw new Error("Posisi konversi tidak valid.");
-  }
-
-  try {
-    validateDataEncryptionKey();
-    const result = await backfillContactBatch(getServerSupabaseClient(), job, afterId);
-    return { ok: true as const, ...result, jobCount: contactBackfillJobCount };
-  } catch (error) {
-    console.error("Contact conversion failed", error instanceof Error ? error.message : "unknown");
-    return {
-      ok: false as const,
-      error: error instanceof FieldEncryptionConfigurationError || error instanceof ContactBackfillError
-        ? error.message
-        : "Konversi gagal di server. Periksa Vercel Runtime Logs.",
-    };
-  }
 }
 
 async function getAdminSchemaSupport(adminId: number) {
