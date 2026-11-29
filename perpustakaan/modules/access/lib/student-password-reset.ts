@@ -54,7 +54,8 @@ export async function sendStudentPasswordReset(studentId: number, email: string)
       subject: "Reset password perpustakaan",
       text: `Buka tautan ini untuk mengganti password akun perpustakaan. Tautan berlaku 15 menit dan hanya dapat digunakan sekali.\n\n${link.href}\n\nAbaikan pesan ini jika kamu tidak meminta reset.`,
     });
-  } catch {
+  } catch (error) {
+    console.error("Nodemailer sendMail error detail:", error);
     throw new Error("Email reset gagal dikirim. Coba lagi dalam satu menit.");
   }
   return true;

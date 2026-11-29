@@ -10,9 +10,10 @@ export const metadata: Metadata = {
 export default async function ForgotPasswordPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token?: string | string[] }>;
+  searchParams?: Promise<{ token?: string | string[] }>;
 }) {
-  const { token } = await searchParams;
+  const resolvedParams = searchParams ? await searchParams : {};
+  const token = resolvedParams?.token;
 
   return (
     <main className="min-h-screen bg-[linear-gradient(180deg,#d8e7f8_0%,#edf4fb_100%)] px-6 py-10 sm:px-10">
