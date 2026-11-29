@@ -57,7 +57,7 @@ memicu pencatatan ini.
    `APP_URL` ke origin HTTPS aplikasi. Jika kosong, server memakai domain produksi Vercel.
 3. Di **Admin → Anggota**, pilih akun aktif, buka **Reset password**, lalu konfirmasi
    kepemilikan alamat email setelah memeriksa identitas siswa. Klik **Kirim tautan**.
-4. Setelah alamat dikonfirmasi, siswa juga dapat meminta reset melalui **Lupa password**.
+4. Setelah alamat dikonfirmasi, siswa dapat meminta reset tanpa login melalui **Lupa password** dengan email atau username terdaftar. Sistem memberi respons yang sama untuk akun yang cocok maupun yang tidak cocok.
    Perubahan alamat menghapus konfirmasi dan perlu diperiksa ulang oleh admin.
 
 Tautan berlaku 15 menit dan hanya bisa dipakai sekali. Reset berhasil mengubah hash

@@ -29,14 +29,16 @@ export function ResetSiswaPasswordForm({ token }: { token?: string }) {
           ) : (
             <>
               <p className="text-sm text-zinc-700">
-                Gunakan email yang dikonfirmasi pustakawan. Hubungi pustakawan jika email belum dikonfirmasi.
+                Masukkan email atau username yang digunakan saat mendaftar.
               </p>
               <label className="block space-y-1 text-sm font-medium text-zinc-900">
-                Email siswa
+                Email atau username siswa
                 <input
-                  name="email"
-                  type="email"
-                  autoComplete="email"
+                  name="identifier"
+                  type="text"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   maxLength={254}
                   required
                   className="block w-full rounded-lg border border-zinc-300 px-3 py-2"

@@ -746,13 +746,20 @@ export async function sendResetEmailByAdmin(studentId: number, confirmedEmail: s
   }
 }
 
+type ResetAccount = {
+  id_siswa: number;
+  email: string | null;
+  recovery_email: string | null;
+  status_keanggotaan: string | null;
+};
+
 export async function requestSiswaPasswordReset(
   _prevState: PasswordResetState,
   formData: FormData
 ): Promise<PasswordResetState> {
-  const email = String(formData.get("email") ?? "").trim().toLowerCase();
-  if (!isResetEmail(email)) {
-    return { error: "Masukkan alamat email yang valid.", success: "" };
+  const identifier = String(formData.get("identifier") ?? "").trim().toLowerCase();
+  if (!identifier || identifier.length > 254) {
+    return { error: "Masukkan email atau username yang valid.", success: "" };
   }
 
   try {
@@ -761,21 +768,37 @@ export async function requestSiswaPasswordReset(
 
     after(async () => {
       try {
-        const { data, error } = await getServerSupabaseClient()
-          .from("siswa")
-          .select("id_siswa, email")
-          .eq("recovery_email", email)
-          .eq("status_keanggotaan", "aktif")
-          .maybeSingle<{ id_siswa: number; email: string }>();
-        if (error) throw error;
-        if (data) await sendStudentPasswordReset(data.id_siswa, data.email);
+        const supabase = getServerSupabaseClient();
+        const [byUsername, byEmail] = await Promise.all([
+          supabase.from("siswa").select("id_siswa, email, recovery_email, status_keanggotaan")
+            .eq("username", identifier).maybeSingle<ResetAccount>(),
+          isResetEmail(identifier)
+            ? supabase.from("siswa").select("id_siswa, email, recovery_email, status_keanggotaan")
+                .eq("recovery_email", identifier).maybeSingle<ResetAccount>()
+            : null,
+        ]);
+        if (byUsername.error || byEmail?.error) {
+          throw new Error("Password reset account lookup failed");
+        }
+
+        const usernameMatch = byUsername.data;
+        const emailMatch = byEmail?.data;
+        if (usernameMatch && emailMatch && usernameMatch.id_siswa !== emailMatch.id_siswa) {
+          return;
+        }
+
+        const student = usernameMatch ?? emailMatch;
+        if (student?.status_keanggotaan === "aktif" &&
+            student.email && student.email.toLowerCase() === student.recovery_email) {
+          await sendStudentPasswordReset(student.id_siswa, student.email);
+        }
       } catch {
         console.error("Password reset email processing failed");
       }
     });
     return {
       error: "",
-      success: "Jika email cocok dengan akun aktif dan sudah dikonfirmasi, tautan reset akan dikirim.",
+      success: "Jika akun memenuhi syarat, tautan reset akan dikirim. Periksa kotak masuk dan folder spam.",
     };
   } catch {
     return { error: "Layanan reset belum tersedia. Coba lagi nanti.", success: "" };
