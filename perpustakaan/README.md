@@ -384,6 +384,15 @@ Catatan:
 - File di bucket `foto_buku` otomatis dibersihkan saat cover diganti/dihapus atau saat buku dihapus.
 - Link gambar eksternal tetap boleh digunakan selama berupa URL `http://` atau `https://`.
 
+## Sesi pengguna
+
+Sebelum menjalankan atau men-deploy versi ini, terapkan migrasi
+`supabase/migrations/20261129000000_app_sessions.sql` pada database Supabase tujuan.
+Untuk proyek yang memasang skema secara manual, jalankan file tersebut sekali melalui SQL Editor.
+Browser menyimpan token acak 256-bit dalam cookie HttpOnly. Server mencocokkan hash SHA-256
+token dengan sesi di database dan memeriksa masa berlaku delapan jam. Logout mencabut sesi.
+Pengguna dengan cookie dari versi sebelumnya perlu login kembali.
+
 ## Konfigurasi Environment
 
 Buat file `.env.local`:
