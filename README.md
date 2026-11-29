@@ -2,233 +2,11 @@
 
 **Penerapan Modul AAA pada Sistem Informasi Perpustakaan Sekolah**
 
-Aplikasi web untuk mengelola perpustakaan SMAN 10 Bogor: katalog buku, peminjaman dan pengembalian, absensi pengunjung, keanggotaan siswa, sampai laporan yang bisa diunduh dalam bentuk PDF atau Excel. Fokus tugas ini adalah penerapan modul AAA (Authentication, Authorization, Accounting) di dalam sistem tersebut.
+Aplikasi web untuk mengelola perpustakaan SMAN 10 Bogor: katalog buku, peminjaman dan pengembalian, absensi pengunjung, keanggotaan siswa, dan laporan PDF atau Excel. Fokus tugas ini adalah penerapan modul AAA (Authentication, Authorization, Accounting) pada sistem tersebut.
 
-Dikerjakan oleh **Kelompok 8, kelas K1** untuk mata kuliah **Keamanan Informasi**. Aplikasi dasarnya berasal dari proyek RPL 2026 (repo `Kel2-Project-RPL-2026`).
-
-## Penerapan AAA
-
-| Komponen | Penerapan di sistem | File utama |
-|---|---|---|
-| Authentication | Login admin dan siswa dengan password yang di-hash bcrypt. Siswa hanya bisa masuk kalau akunnya sudah diverifikasi admin (`status_keanggotaan = aktif`). Mode publik dilindungi password tersendiri. Cookie HttpOnly berisi token acak. Server memeriksa hash SHA-256 token dan masa berlaku 8 jam. Login akun, login publik, dan pendaftaran masing-masing dibatasi tiga percobaan dengan jeda 30 detik setelah percobaan ketiga. | `modules/access/lib/database-auth.ts`, `modules/access/lib/session.ts`, `app/actions/auth.ts` |
-| Authorization | Pembatasan akses berdasarkan peran (admin, siswa, publik) di setiap halaman lewat `requireRole`. Pengelolaan akun admin hanya untuk superadmin (`id_admin = 0`). Siswa dan publik hanya melihat katalog dalam mode baca, dan data peminjam disamarkan untuk mereka. | `modules/access/lib/guards.ts`, `modules/access/lib/admin-profile.ts` |
-| Accounting | Setiap transaksi peminjaman mencatat siswa, admin yang memproses, waktu pinjam, jatuh tempo, dan waktu kembali. Absensi mencatat kunjungan siswa dan pengunjung umum. Semua bisa direkap lewat menu Laporan (PDF/Excel). | `supabase/sql/create_tables.sql`, `modules/library/lib/reports.ts`, `app/actions/attendance.ts` |
-
-## Teknologi
-
-- Next.js 16 (App Router + Server Actions), React 19, TypeScript
-- Tailwind CSS 4
-- Supabase (PostgreSQL + Storage untuk cover buku)
-- bcryptjs untuk hash password
-
-## Siapa yang bisa pakai apa
-
-| Peran | Bisa apa saja |
-|---|---|
-| Admin (petugas) | Kelola buku dan eksemplar, genre, anggota, proses peminjaman dan pengembalian, lihat absensi, unduh laporan, kelola akun admin |
-| Siswa | Lihat katalog, cek peminjaman aktif dan riwayat, absen kunjungan, ubah profil |
-| Publik | Lihat katalog dan isi absensi pengunjung umum (mode ini dipakai di komputer kiosk perpustakaan) |
-
-Siswa yang baru daftar lewat halaman signup statusnya `menunggu_verifikasi`. Mereka belum bisa login sampai admin menyetujui di menu Anggota.
-
-## Yang perlu disiapkan
-
-- Node.js 20.9 atau lebih baru (disarankan versi LTS terbaru)
-- npm (ikut terpasang bersama Node.js)
-- Git
-- Akun [Supabase](https://supabase.com) (paket gratis cukup)
-
-## Instalasi
-
-### 1. Clone repo
-
-```bash
-git clone https://github.com/candraalief/Kel2-Project-RPL-2026.git
-cd Kel2-Project-RPL-2026/perpustakaan
-```
-
-Semua perintah berikutnya dijalankan dari folder `perpustakaan`.
-
-### 2. Install dependency
-
-```bash
-npm install
-```
-
-### 3. Siapkan database di Supabase
-
-1. Buat project baru di Supabase.
-2. Buka **SQL Editor**, lalu jalankan file SQL ini **sesuai urutan**:
-   1. `supabase/sql/create_tables.sql` (semua tabel, enum, trigger, grant, dan bucket `foto_buku`)
-   2. `supabase/sql/checkout_peminjaman.sql` (fungsi checkout peminjaman)
-3. File `supabase/sql/add_nis_to_siswa.sql` hanya perlu dijalankan kalau tabel `siswa` kamu dibuat dari versi lama dan belum punya kolom `nis`. Database baru dari `create_tables.sql` tidak perlu.
-4. Isi akun demo, lihat bagian [Akun demo](#akun-demo) di bawah.
-
-Opsional: `supabase/sql/inject_demo_presentasi.sql` mengisi data contoh (buku, genre, transaksi, absensi) supaya tampilan tidak kosong saat presentasi. Script ini aman dijalankan berulang, dan hanya menyentuh data dengan ID 9100 sampai 9199.
-
-### 4. Buat file `.env.local`
-
-Di dalam folder `perpustakaan`, buat file bernama `.env.local`:
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=https://xxxxxxxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_xxx
-SUPABASE_SECRET_KEY=sb_secret_xxx
-```
-
-Nilainya ada di Supabase: **Project Settings > API Keys** (URL ada di **Project Settings > Data API**).
-
-`SUPABASE_SECRET_KEY` itu kunci server dengan akses penuh. Jangan di-commit, jangan dibagikan di grup, dan jangan diberi awalan `NEXT_PUBLIC_`. Kalau kamu pakai key lama, nama variabel `SUPABASE_SERVICE_ROLE_KEY` juga dibaca oleh aplikasi.
-
-## Menjalankan aplikasi
-
-Mode development:
-
-```bash
-npm run dev
-```
-
-Buka http://localhost:3000.
-
-Mode production (build dulu, baru start):
-
-```bash
-npm run build
-npm run start
-```
-
-Cek lint:
-
-```bash
-npm run lint
-```
-
-## Akun demo
-
-| Peran | Username | Password |
-|---|---|---|
-| Admin | `admin` | `admin123` |
-| Siswa | `siswadummy` | `siswa123` |
-| Publik | (tidak pakai username) | `publik` |
-
-Cara masuk:
-
-- **Admin dan siswa**: login lewat form di halaman utama (`/`). Satu form dipakai untuk keduanya, sistem yang menentukan perannya dari akun.
-- **Publik**: klik tombol **Masuk sebagai publik** di bawah form login, lalu isi password saja.
-
-Akun-akun ini tidak otomatis ada setelah menjalankan `create_tables.sql`. Kalau database kamu masih kosong, jalankan SQL berikut di Supabase SQL Editor. Hash password dibuat langsung oleh PostgreSQL (`pgcrypto`) dan kompatibel dengan bcryptjs yang dipakai aplikasi.
-
-```sql
--- Admin. id_admin = 0 artinya superadmin (bisa kelola akun admin lain).
-insert into public.admin (id_admin, nama, username, email, password)
-values (0, 'Admin Perpustakaan', 'admin', 'admin@example.com',
-        crypt('admin123', gen_salt('bf', 10)))
-on conflict (id_admin) do update set password = excluded.password;
-
--- Siswa dummy, langsung aktif.
-insert into public.siswa
-  (nama, nis, nisn, username, email, password, kelas, tahun_masuk,
-   nomor_whatsapp, status_keanggotaan)
-values
-  ('Siswa Dummy', '1001', '0012345678', 'siswadummy', 'siswadummy@example.com',
-   crypt('siswa123', gen_salt('bf', 10)), 'XI IPA 1', 2024,
-   '081234567890', 'aktif')
-on conflict (nisn) do update
-  set password = excluded.password, status_keanggotaan = 'aktif';
-
--- Password mode publik.
-insert into public.public_session_settings (id, password_hash)
-values (1, crypt('publik', gen_salt('bf', 10)))
-on conflict (id) do update set password_hash = excluded.password_hash;
-```
-
-Catatan:
-
-- Username disimpan huruf kecil. Saat login, input username diubah ke huruf kecil dulu sebelum dicocokkan.
-- Admin juga bisa login pakai email atau nama. Siswa bisa pakai NIS, NISN, nama, username, atau email.
-- Password mode publik bisa diganti dari halaman Profil admin. Kalau tabel `public_session_settings` kosong, aplikasi memakai password bawaan `public`.
-- Akun dari `inject_demo_presentasi.sql` (`demo_admin`, `demo_siswa`, dan lainnya, semuanya berpassword `demo12345`) terpisah dari tabel di atas. Pakai salah satu saja supaya tidak bingung.
-- **Ganti semua password ini kalau aplikasi dipasang di server sungguhan.**
-
-## Alur pakai singkat
-
-**Meminjam buku**
-1. Admin login, buka **Buku**, lalu tambahkan buku ke keranjang.
-2. Buka keranjang, pilih siswa, isi batas waktu pengembalian (tanggal, jam, menit), lalu checkout.
-3. Siswa bisa melihat pinjamannya di menu **Peminjaman**.
-
-**Mengembalikan buku**
-1. Admin buka **Pengembalian** dan pilih transaksinya.
-2. Isi kondisi tiap buku: baik, rusak, atau hilang. Status eksemplar ikut berubah.
-3. Keterlambatan dihitung dari batas waktu sampai jam dan menit.
-
-**Absensi**
-- Siswa absen dari akunnya sendiri, maksimal sekali per hari.
-- Pengunjung umum absen lewat mode publik dan mengisi instansi asal.
-- Admin melihat rekapnya di menu **Absensi**.
-
-**Laporan**
-- Menu **Laporan** punya tiga jenis: peminjaman, koleksi buku, dan absensi.
-- Pilih periode (bulanan, tahunan, atau semua) lalu unduh sebagai PDF atau Excel.
-
-## Mode kiosk (opsional)
-
-Untuk komputer Windows di perpustakaan, ada launcher Chrome layar penuh di folder `kiosk/`. Cara pakainya ada di [`kiosk/README.md`](kiosk/README.md). Keluar dari mode kiosk dengan `Alt + F4`.
-
-## Struktur folder
-
-```text
-perpustakaan/
-├── app/
-│   ├── actions/        server action: auth, catalog, transactions, attendance
-│   ├── admin/          halaman admin
-│   ├── siswa/          halaman siswa
-│   ├── public/         halaman mode publik
-│   ├── login/ signup/ lupa-password/
-│   └── page.tsx        halaman login utama
-├── modules/
-│   ├── access/         login, session, guard role, anggota, profil admin
-│   ├── library/        katalog, peminjaman, absensi, laporan (PDF/Excel)
-│   └── shared/         komponen umum
-├── store/              state keranjang peminjaman
-├── lib/                client Supabase
-├── supabase/sql/       skema dan data demo
-├── kiosk/              launcher kiosk Windows
-└── public/             logo dan gambar
-```
-
-Dokumentasi fitur yang lebih detail ada di [`perpustakaan/README.md`](perpustakaan/README.md) dan [`perpustakaan/README_ADMIN_KATALOG.md`](perpustakaan/README_ADMIN_KATALOG.md).
-
-## Kalau ada masalah
-
-**`Missing Supabase server credentials`**
-File `.env.local` belum ada, salah folder, atau nama variabelnya salah. Letakkan di folder `perpustakaan` (sejajar dengan `package.json`), lalu restart `npm run dev`. Next.js hanya membaca `.env.local` saat start.
-
-**`permission denied for table ...`**
-Grant untuk `service_role` belum jalan. Jalankan ulang bagian `grant` di bagian bawah `create_tables.sql`.
-
-**Login admin atau siswa selalu gagal**
-Cek akunnya benar-benar ada di tabel (`select username, nama from public.admin;`). Untuk siswa, pastikan `status_keanggotaan = 'aktif'`.
-
-**Login publik bilang password tidak sesuai**
-Coba `publik`, lalu `public` (password bawaan kalau tabel `public_session_settings` kosong).
-
-**Cover buku tidak muncul**
-Pastikan bucket `foto_buku` ada (dibuat otomatis oleh `create_tables.sql`). Bucket boleh private, aplikasi membuat signed URL sendiri. Format yang diterima: JPG, PNG, WebP, maksimal 10 MB.
-
-**Error aneh setelah ganti branch atau update dependency**
-Hapus folder `.next`, lalu jalankan `npm run dev` lagi. Kalau belum beres, hapus `node_modules` dan `npm install` ulang.
-
-## Catatan untuk developer
-
-- Next.js yang dipakai versi baru dan ada perubahan dibanding versi lama. Baca dokumentasi di `node_modules/next/dist/docs/` sebelum mengubah routing atau konvensi file.
-- Session disimpan di cookie `perpustakaan_session`. Isinya saat ini hanya di-encode base64 dan belum ditandatangani, jadi secara teori cookie bisa dipalsukan. Ini keterbatasan yang diketahui, dan perbaikannya (session bertanda tangan HMAC/JWT atau library auth) menjadi bahan pengembangan lanjutan.
-- Audit mencatat autentikasi, perubahan akun dan password, katalog dan eksemplar, transaksi, serta absensi. Lihat [panduan migrasi dan pemeriksaan log](db/README.md).
-- Beberapa loader data masih punya fallback ke nama tabel lama (`genres`, `book_copies`, dan sebagainya). Database baru dari `create_tables.sql` tidak butuh itu, tapi kodenya belum dibersihkan.
+Dikerjakan oleh **Kelompok 8, kelas K1** untuk mata kuliah **KOM1315 Keamanan Informasi** (dosen pengampu: Dr. Shelvie Nidya Neyman, S.Kom, M.Si). Aplikasi dasarnya berasal dari proyek Rekayasa Perangkat Lunak 2026 (repo `Kel2-Project-RPL-2026`). Kontribusi untuk Keamanan Informasi adalah analisis keamanan dan penguatan AAA di atasnya.
 
 ## Tim
-
-Kelompok 8, K1, Keamanan Informasi.
 
 | Nama | NIM |
 |---|---|
@@ -236,3 +14,141 @@ Kelompok 8, K1, Keamanan Informasi.
 | Muhammad Wafi Robbani | M0403241013 |
 | Lazarus Prima Promuditha | M0403241005 |
 | Naufal Indra Rizky | M0403241171 |
+
+Kelas K1, Kelompok 8.
+
+## Penerapan AAA
+
+| Komponen | Penerapan di sistem | File utama |
+|---|---|---|
+| Authentication | Login admin dan siswa dengan password yang di-*hash* bcrypt (cost 10, salt per hash). Siswa hanya bisa masuk bila `status_keanggotaan = aktif`. Mode publik memakai password tersendiri. Sesi disimpan di server: cookie HttpOnly berisi token acak 256-bit, database hanya menyimpan hash SHA-256 token, masa berlaku 8 jam, token dirotasi saat login dan dihapus saat logout. Login akun, login publik, dan pendaftaran masing-masing dibatasi tiga percobaan, lalu jeda 30 detik. | `modules/access/lib/database-auth.ts`, `session.ts`, `auth-attempts.ts`, `app/actions/auth.ts` |
+| Authorization | Pembatasan akses menurut peran (admin, siswa, publik) lewat `requireRole` di halaman dan pemeriksaan peran di server action. Pengelolaan akun admin hanya untuk superadmin (`id_admin = 0`). Identitas peminjam hanya tampak bagi admin. | `modules/access/lib/guards.ts`, `admin-profile.ts` |
+| Accounting | Tabel `audit_logs` mencatat login berhasil dan gagal, logout, pengelolaan akun dan password, katalog dan eksemplar, peminjaman, pengembalian, serta absensi. Log tidak menyimpan password, cookie, surel, atau IP, dan hanya bisa ditambah oleh aplikasi. Selain itu, tiap transaksi mencatat siswa dan admin pemroses. | `modules/access/lib/audit.ts`, `supabase/migrations/`, `supabase/sql/create_tables.sql` |
+
+## Teknologi
+
+- Next.js 16 (App Router + Server Actions), React 19, TypeScript, Tailwind CSS 4
+- Supabase (PostgreSQL + Storage untuk sampul buku)
+- `bcryptjs` untuk hash password, `node:crypto` untuk token sesi
+
+## Siapa yang bisa pakai apa
+
+| Peran | Bisa apa saja |
+|---|---|
+| Superadmin | Semua hak admin, ditambah mengelola akun admin lain |
+| Admin (petugas) | Kelola buku, eksemplar, genre, anggota; proses peminjaman dan pengembalian; lihat absensi; unduh laporan |
+| Siswa | Lihat katalog, peminjaman aktif dan riwayat, absen kunjungan, ubah profil |
+| Publik | Lihat katalog (baca saja) dan isi absensi pengunjung umum (komputer kiosk) |
+
+Siswa yang baru mendaftar berstatus `menunggu_verifikasi` dan belum bisa masuk sampai admin menyetujuinya di menu Anggota.
+
+## Prasyarat
+
+- Node.js 20.9 atau lebih baru, npm, dan Git
+- Akun [Supabase](https://supabase.com) (paket gratis cukup). Gunakan proyek khusus uji untuk data demo.
+
+## Menjalankan dari nol
+
+### 1. Clone dan pasang dependensi
+
+```bash
+git clone <url-repo>
+cd <nama-repo>/perpustakaan
+npm install
+```
+
+### 2. Siapkan database
+
+Di **SQL Editor** Supabase, jalankan berurutan:
+
+1. `perpustakaan/supabase/sql/create_tables.sql`
+2. `perpustakaan/supabase/sql/checkout_peminjaman.sql`
+3. `perpustakaan/supabase/migrations/20261129000000_app_sessions.sql`
+4. `perpustakaan/supabase/migrations/20261129000001_auth_attempt_limits.sql`
+5. `perpustakaan/supabase/migrations/20261129000002_audit_logs.sql`
+6. `perpustakaan/supabase/migrations/20261129000003_expand_audit_logs.sql`
+7. `perpustakaan/supabase/sql/inject_demo_presentasi.sql` (akun dan data dummy)
+
+`add_nis_to_siswa.sql` hanya dipakai untuk database lama yang belum punya kolom `nis`. Rincian tiap langkah ada di [db/README.md](db/README.md).
+
+### 3. Buat `.env.local`
+
+Di folder `perpustakaan`, salin [.env.example](.env.example) menjadi `.env.local`, lalu isi nilainya dari **Project Settings > API Keys** dan **Data API** di Supabase.
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SECRET_KEY=
+```
+
+`SUPABASE_SECRET_KEY` adalah kunci server dengan akses penuh. Jangan di-commit, jangan dibagikan, dan jangan diberi awalan `NEXT_PUBLIC_`. File `.env*` sudah diabaikan oleh `.gitignore`.
+
+### 4. Jalankan
+
+```bash
+npm run dev
+```
+
+Buka http://localhost:3000. Untuk mode production: `npm run build` lalu `npm run start`. Untuk HTTPS lokal dan pemeriksaan TLS, lihat [certs/README.md](certs/README.md).
+
+## Akun demo
+
+Akun berikut dibuat oleh `inject_demo_presentasi.sql` dan hanya berisi data dummy. Semuanya memakai password dummy yang sama, tertulis pada komentar di bagian atas file seed tersebut.
+
+| Peran | Username | Keterangan |
+|---|---|---|
+| Superadmin | `superadmin` | Mengelola akun admin lain (`id_admin = 0`) |
+| Admin | `demo_admin` | Admin biasa, tidak bisa mengelola akun admin |
+| Siswa aktif | `demo_siswa` | Bisa masuk dan melihat peminjaman sendiri |
+| Siswa aktif | `demo_siswa_dua` | Siswa kedua untuk skenario peminjaman |
+| Siswa menunggu verifikasi | `demo_pending` | Login ditolak sampai disetujui admin |
+| Publik | (tanpa username) | Tombol **Masuk sebagai publik**. Bila tabel `public_session_settings` kosong, password bawaannya `public` |
+
+Cara masuk: admin dan siswa memakai satu form di halaman utama (`/`), sistem menentukan perannya dari akun. Mode publik lewat tombol **Masuk sebagai publik** di bawah form.
+
+**Ganti semua password ini bila aplikasi dipasang di server sungguhan.** Admin dapat mengganti password mode publik dari halaman Profil.
+
+## Pengujian
+
+```bash
+bash tests/smoke.sh            # halaman login HTTP 200, akses anonim /admin/anggota dialihkan
+bash tests/smoke.sh http://localhost:3001   # untuk port lain
+```
+
+Pengujian dengan akun demo dilakukan lewat peramban, langkahnya ada di [tests/README.md](tests/README.md). Perbandingan keamanan sebelum dan sesudah serta data kinerja awal ada di [docs/](docs/README.md).
+
+## Struktur repositori
+
+```text
+.
+├── README.md
+├── .env.example        nama variabel tanpa nilai asli
+├── perpustakaan/       kode aplikasi Next.js (lihat src/README.md untuk peta kode)
+│   ├── app/            halaman, layout, server action
+│   ├── modules/        access (login, sesi, guard, audit) dan library (katalog, laporan)
+│   └── supabase/       sql/ (skema dan seed) dan migrations/ (sesi, batas percobaan, audit)
+├── src/                peta kode aplikasi
+├── db/                 panduan skema, seed, dan melihat audit log
+├── tests/              skrip dan panduan pengujian
+├── docs/               perbandingan AAA, data kinerja, laporan PDF dan slide
+└── certs/              petunjuk TLS (tanpa kunci privat)
+```
+
+## Keterbatasan yang diketahui
+
+- Data peran pada sesi disalin saat login, sehingga perubahan peran atau status akun baru berlaku pada login berikutnya.
+- Di luar Vercel, batas percobaan login memakai satu kuota bersama untuk semua pengunjung karena alamat klien tidak tersedia.
+- Pencatatan audit hanya mencakup tindakan yang melalui aplikasi, bukan perubahan langsung lewat SQL Editor.
+- Belum ada *middleware* global. Pemeriksaan peran dilakukan di halaman dan server action.
+
+## Laporan
+
+Laporan teknis PDF akan disimpan di `docs/` dan ditautkan di sini setelah final.
+
+## Bila ada masalah
+
+- **`Missing Supabase server credentials`**: `.env.local` belum ada, salah folder, atau nama variabel salah. Letakkan di folder `perpustakaan`, lalu restart `npm run dev`.
+- **`permission denied for table ...`**: jalankan ulang bagian `grant` di akhir `create_tables.sql`.
+- **Login selalu gagal**: pastikan akunnya ada di tabel dan, untuk siswa, `status_keanggotaan = 'aktif'`. Setelah tiga percobaan gagal, tunggu 30 detik.
+- **Galat sesi atau batas percobaan**: pastikan migrasi 3 dan 4 sudah dijalankan.
+- **Sampul buku tidak muncul**: pastikan bucket `foto_buku` ada. Format JPG, PNG, atau WebP, maksimal 10 MB.
