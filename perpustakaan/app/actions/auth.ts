@@ -1,6 +1,9 @@
 "use server";
 
 import bcrypt from "bcryptjs";
+import { backfillContactBatch, contactBackfillJobCount } from "@/modules/access/lib/contact-backfill.mjs";
+import { adminTelephoneEncryption } from "@/modules/access/lib/admin-telephone-crypto.mjs";
+import { encryptWhatsApp } from "@/modules/access/lib/whatsapp-crypto.mjs";
 import { recordAuditEvent } from "@/modules/access/lib/audit";
 import {
   ATTEMPT_LIMIT_MESSAGE,
@@ -412,7 +415,7 @@ export async function createSiswaByAdmin(
       email,
       kelas,
       tahun_masuk: parsedTahunMasuk,
-      nomor_whatsapp: nomorWhatsapp,
+      nomor_whatsapp: encryptWhatsApp(nomorWhatsapp),
       status_keanggotaan: statusKeanggotaan,
       password: null,
     } as never)
@@ -537,7 +540,7 @@ export async function updateSiswaByAdmin(
         email,
         kelas,
         tahun_masuk: parsedTahunMasuk,
-        nomor_whatsapp: nomorWhatsapp,
+        nomor_whatsapp: encryptWhatsApp(nomorWhatsapp),
         status_keanggotaan: statusKeanggotaan,
       } as never, { count: "exact" })
       .eq("id_siswa", siswaId);
@@ -929,7 +932,7 @@ export async function updateOwnSiswaProfile(
       username,
       email,
       kelas,
-      nomor_whatsapp: nomorWhatsapp,
+      nomor_whatsapp: encryptWhatsApp(nomorWhatsapp),
     } as never, { count: "exact" })
     .eq("id_siswa", sessionUser.id);
 
@@ -978,6 +981,25 @@ function normalizeUsername(value: FormDataEntryValue | null) {
 
 function isSuperAdmin(sessionUser: SessionUser | null): sessionUser is SessionUser {
   return Boolean(sessionUser && sessionUser.role === "admin" && sessionUser.id === 0);
+}
+
+export async function convertLegacyContacts(job: number, afterId: number | null) {
+  if (!isSuperAdmin(await getSessionUser())) {
+    throw new Error("Konversi hanya tersedia untuk superadmin.");
+  }
+
+  if (!Number.isInteger(job) || job < 0 || job >= contactBackfillJobCount ||
+      (afterId !== null && !Number.isSafeInteger(afterId))) {
+    throw new Error("Posisi konversi tidak valid.");
+  }
+
+  try {
+    const result = await backfillContactBatch(getServerSupabaseClient(), job, afterId);
+    return { ...result, jobCount: contactBackfillJobCount };
+  } catch (error) {
+    console.error("Contact conversion failed", error instanceof Error ? error.message : "unknown");
+    throw new Error("Konversi gagal. Periksa migrasi Supabase dan konfigurasi kunci.");
+  }
 }
 
 async function getAdminSchemaSupport(adminId: number) {
@@ -1064,7 +1086,9 @@ export async function updateOwnAdminProfile(
     }
 
     if (schema.telephoneColumn) {
-      payload[schema.telephoneColumn] = nomorTelephone;
+      payload[schema.telephoneColumn] = nomorTelephone
+        ? adminTelephoneEncryption.encrypt(nomorTelephone)
+        : "";
     }
 
     const { error, count } = await supabase
@@ -1196,7 +1220,9 @@ export async function updateAdminAccount(
     }
 
     if (schema.telephoneColumn) {
-      payload[schema.telephoneColumn] = nomorTelephone;
+      payload[schema.telephoneColumn] = nomorTelephone
+        ? adminTelephoneEncryption.encrypt(nomorTelephone)
+        : "";
     }
 
     if (password) {
@@ -1336,7 +1362,9 @@ export async function createAdminAccount(
     }
 
     if (schema.telephoneColumn) {
-      payload[schema.telephoneColumn] = nomorTelephone;
+      payload[schema.telephoneColumn] = nomorTelephone
+        ? adminTelephoneEncryption.encrypt(nomorTelephone)
+        : "";
     }
 
     const { data, error } = await supabase

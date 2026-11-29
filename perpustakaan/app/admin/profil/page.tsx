@@ -4,6 +4,7 @@ import {
   getAdminProfiles,
   getAdminProfileStats,
 } from "@/modules/access/lib/admin-profile";
+import { ConvertLegacyContacts } from "@/modules/access/ui/convert-legacy-contacts";
 import { AdminProfileForms } from "@/modules/access/ui/admin-profile-forms";
 import { DashboardShell } from "@/modules/access/ui/dashboard-shell";
 import { EmptyState } from "@/modules/library/ui/library-cards";
@@ -24,6 +25,7 @@ export default async function AdminProfilePage() {
       description="Kelola profil admin, informasi akun, dan tambah akun admin baru."
       activeNav="Profil"
     >
+      {user.id === 0 && <ConvertLegacyContacts />}
       {admin ? (
         <AdminProfileForms
           admin={admin}

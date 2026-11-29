@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { decryptWhatsApp, encryptWhatsApp } from "./whatsapp-crypto.mjs";
 import { recordAuditEvent } from "./audit";
 import { getServerSupabaseClient } from "@/lib/supabase-server";
 
@@ -65,6 +66,7 @@ function toSiswaAccount(row: PendingSiswa & { password: string | null }) {
 
   return {
     ...siswa,
+    nomor_whatsapp: decryptWhatsApp(siswa.nomor_whatsapp),
     password_tersedia: Boolean(password),
   } satisfies SiswaAccount;
 }
@@ -228,7 +230,7 @@ export async function registerSiswaAccount(formData: FormData): Promise<SignupSt
       nis,
       nisn,
       tahun_masuk: Number(tahunMasuk),
-      nomor_whatsapp: nomorWhatsapp,
+      nomor_whatsapp: encryptWhatsApp(nomorWhatsapp),
       email,
       username,
       password: passwordHash,
@@ -273,7 +275,10 @@ export async function getPendingSiswaRegistrations() {
     throw new Error(`Failed to load pending siswa: ${error.message}`);
   }
 
-  return data ?? [];
+  return (data ?? []).map((student) => ({
+    ...student,
+    nomor_whatsapp: decryptWhatsApp(student.nomor_whatsapp),
+  }));
 }
 
 export async function getAllSiswaAccounts() {
@@ -335,7 +340,8 @@ export async function getSiswaAccountPage(
     }
   }
 
-  if (search) {
+  const isPhoneSearch = /^(?=.*\d)[+\d().\s-]+$/.test(search);
+  if (search && !isPhoneSearch) {
     const pattern = `%${search}%`;
     query = query.or(
       [
@@ -345,35 +351,60 @@ export async function getSiswaAccountPage(
         `kelas.ilike.${pattern}`,
         `email.ilike.${pattern}`,
         `username.ilike.${pattern}`,
-        `nomor_whatsapp.ilike.${pattern}`,
       ].join(",")
     );
   }
 
   if (filters.sort) {
-    query = query.order(filters.sort, { ascending: filters.direction === "asc" });
+    query = query.order(filters.sort, { ascending: filters.direction === "asc" })
+      .order("id_siswa", { ascending: false });
   } else {
     query = query.order("id_siswa", { ascending: false });
   }
 
-  const { data, error, count } = await query
-    .range(from, to)
-    .returns<(PendingSiswa & { password: string | null })[]>();
+  let siswa: SiswaAccount[];
+  let total: number;
 
-  if (error) {
-    throw new Error(`Failed to load siswa account page: ${error.message}`);
+  if (isPhoneSearch) {
+    // Phone numbers are searchable only inside the server-side admin query.
+    const batchSize = 100;
+    siswa = [];
+    total = 0;
+    for (let offset = 0; ; offset += batchSize) {
+      const { data, error } = await query
+        .range(offset, offset + batchSize - 1)
+        .returns<(PendingSiswa & { password: string | null })[]>();
+      if (error) throw new Error(`Failed to search siswa accounts: ${error.message}`);
+      for (const row of data ?? []) {
+        const account = toSiswaAccount(row);
+        const searchable = [
+          account.nis, account.nisn, account.nama, account.kelas,
+          account.email, account.username, account.nomor_whatsapp,
+        ];
+        if (!searchable.some((value) => value?.toLowerCase().includes(search.toLowerCase()))) {
+          continue;
+        }
+        if (total >= from && total <= to) siswa.push(account);
+        total += 1;
+      }
+      if (!data || data.length < batchSize) break;
+    }
+  } else {
+    const { data, error, count } = await query
+      .range(from, to)
+      .returns<(PendingSiswa & { password: string | null })[]>();
+    if (error) throw new Error(`Failed to load siswa account page: ${error.message}`);
+    siswa = (data ?? []).map(toSiswaAccount);
+    total = count ?? 0;
   }
 
-  const total = count ?? 0;
-  const pageCount = Math.max(1, Math.ceil(total / filters.limit));
-
   return {
-    siswa: (data ?? []).map(toSiswaAccount),
+    siswa,
     total,
     registeredTotal: registeredCount.count ?? 0,
     pendingTotal: pendingCount.count ?? 0,
     page: filters.page,
     limit: filters.limit,
-    pageCount,
+    pageCount: Math.max(1, Math.ceil(total / filters.limit)),
   };
 }

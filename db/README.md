@@ -62,3 +62,50 @@ memicu pencatatan ini.
 
 Tautan berlaku 15 menit dan hanya bisa dipakai sekali. Reset berhasil mengubah hash
 password, mencabut sesi lama, dan mencatat peristiwa audit.
+
+## Enkripsi nomor kontak
+
+Aplikasi menyimpan nomor WhatsApp siswa dan nomor telepon admin dengan AES-256-GCM. Server memakai
+nonce acak per penulisan dan memverifikasi tag autentikasi ketika membaca.
+Kunci induk server diturunkan melalui HKDF-SHA256 memakai nama lengkap kolom.
+Kolom tambahan dapat memakai helper yang sama dengan nama kolom berbeda
+untuk menghasilkan kunci turunan tersendiri.
+Admin dan siswa tetap melihat nomor sesuai hak akses aplikasi. Pencarian angka pada daftar anggota juga memeriksa nomor telepon di server.
+
+1. Buat kunci 32 byte dengan `openssl rand -hex 32`. Simpan nilainya sebagai
+   `DATA_ENCRYPTION_KEY` pada environment server Vercel. Simpan salinan
+   kunci di penyimpanan rahasia yang aman untuk pemulihan data.
+2. Terapkan [migrasi WhatsApp](../perpustakaan/supabase/migrations/20261130000000_encrypt_legacy_whatsapp.sql)
+   jika belum terpasang, dan [migrasi telepon admin](../perpustakaan/supabase/migrations/20261130000001_encrypt_legacy_admin_telephone.sql)
+   melalui SQL Editor. Lalu deploy versi aplikasi ini.
+3. Di aplikasi yang sudah ter-deploy, masuk sebagai superadmin dan buka **Admin → Profil → Konversi nomor lama**.
+   Centang konfirmasi, lalu klik **Konversi nomor lama**. Server menggunakan kunci dan
+   kredensial yang sudah terpasang di Vercel. Biarkan halaman terbuka sampai proses selesai.
+
+   Untuk pengembangan lokal, ada juga perintah berikut dari `perpustakaan/`.
+   Environment lokal harus berisi URL Supabase tujuan, kredensial server, dan kunci yang sama
+   dengan deployment.
+
+   ```bash
+   node --env-file=.env.local scripts/encrypt-legacy-contact-data.mjs
+   ```
+
+   Jalankan kembali bila skrip melaporkan perubahan bersamaan. Skrip
+   mencocokkan nilai lama sebelum menyimpan sehingga pembaruan terbaru dapat
+   dipertahankan. Untuk database demo yang di-seed langsung lewat SQL,
+   jalankan backfill juga setelah seed.
+
+Periksa jumlah nomor yang masih perlu dikonversi dengan SQL berikut.
+
+```sql
+select count(*) as nomor_belum_terenkripsi
+from public.siswa
+where nomor_whatsapp is not null
+  and nomor_whatsapp not like 'wa:v1:%';
+```
+
+Untuk demo, lihat ciphertext berawalan `wa:v1:` untuk satu akun dummy di
+Supabase, lalu buka profil akun yang sama melalui aplikasi. Versi aplikasi
+yang lebih lama akan menampilkan ciphertext setelah backfill.
+
+Telepon admin yang terenkripsi berawalan `enc:v1:`. Kolom telepon admin bisa bernama `nomor_telephone` atau `nomor_telepon`, bergantung pada skema yang terpasang.

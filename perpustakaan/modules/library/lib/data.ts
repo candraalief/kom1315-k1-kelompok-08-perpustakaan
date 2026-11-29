@@ -1,3 +1,4 @@
+import { decryptWhatsApp } from "@/modules/access/lib/whatsapp-crypto.mjs";
 import { getServerSupabaseClient } from "@/lib/supabase-server";
 
 export type BukuRecord = {
@@ -203,7 +204,7 @@ export async function getStudentById(idSiswa: number) {
     throw new Error(`Failed to load student profile: ${error.message}`);
   }
 
-  return data;
+  return data ? { ...data, nomor_whatsapp: decryptWhatsApp(data.nomor_whatsapp) } : null;
 }
 
 export async function getTransactions() {
@@ -365,7 +366,7 @@ export async function getDetailedTransactions(): Promise<DetailedTransactionReco
             nis: siswa.nis,
             nisn: siswa.nisn,
             kelas: siswa.kelas,
-            nomor_whatsapp: siswa.nomor_whatsapp,
+            nomor_whatsapp: decryptWhatsApp(siswa.nomor_whatsapp),
           }
         : null,
       items: Array.from(itemMap.get(transaction.id_transaksi)?.values() ?? []),

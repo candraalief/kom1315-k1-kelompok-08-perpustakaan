@@ -1,3 +1,4 @@
+import { adminTelephoneEncryption } from "./admin-telephone-crypto.mjs";
 import { getServerSupabaseClient } from "@/lib/supabase-server";
 
 export type AdminProfile = {
@@ -17,7 +18,8 @@ function readText(row: Record<string, unknown>, key: string) {
 }
 
 function readTelephone(row: Record<string, unknown>) {
-  return readText(row, "nomor_telephone") || readText(row, "nomor_telepon");
+  const stored = readText(row, "nomor_telephone") || readText(row, "nomor_telepon");
+  return adminTelephoneEncryption.decrypt(stored) ?? "";
 }
 
 function hasTelephoneColumn(row: Record<string, unknown>) {
