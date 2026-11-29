@@ -1,5 +1,6 @@
 "use server";
 
+import { recordAuditEvent } from "@/modules/access/lib/audit";
 import { revalidatePath } from "next/cache";
 import { getServerSupabaseClient } from "@/lib/supabase-server";
 import { getSessionUser } from "@/modules/access/lib/session";
@@ -142,6 +143,13 @@ export async function submitPublicAttendance(
     }
   }
 
+  await recordAuditEvent({
+    event: "ATTENDANCE_RECORDED",
+    channel: "public",
+    target: { type: "attendance", id: insertAbsensi.data.id_absensi },
+    targetStudentId: idSiswaFinal ?? undefined,
+  });
+
   revalidatePath("/public");
   revalidatePath("/public/absensi");
   revalidatePath("/admin/absensi");
@@ -215,6 +223,14 @@ export async function submitSiswaAttendance(
       success: "",
     };
   }
+
+  await recordAuditEvent({
+    event: "ATTENDANCE_RECORDED",
+    channel: "account",
+    actor: sessionUser,
+    target: { type: "attendance", id: insertAbsensi.data.id_absensi },
+    targetStudentId: sessionUser.id,
+  });
 
   revalidatePath("/siswa");
   revalidatePath("/siswa/absensi");

@@ -1,5 +1,6 @@
 "use server";
 
+import { recordAuditEvent } from "@/modules/access/lib/audit";
 import { revalidatePath } from "next/cache";
 import { getServerSupabaseClient } from "@/lib/supabase-server";
 import { getSessionUser } from "@/modules/access/lib/session";
@@ -287,6 +288,14 @@ export async function createBorrowTransaction(
         ? Number(transactionId)
         : undefined;
 
+  await recordAuditEvent({
+    event: "BORROW_CREATED",
+    actor: sessionUser,
+    target: { type: "transaction", id: normalizedTransactionId },
+    targetStudentId: input.idSiswa,
+    metrics: { quantity: items.reduce((total, item) => total + item.quantity, 0) },
+  });
+
   revalidatePath("/admin/buku");
   revalidatePath("/admin/pengembalian");
   revalidatePath("/siswa/peminjaman");
@@ -325,13 +334,14 @@ async function closeTransaction(
   ];
 
   for (const payload of payloads) {
-    const { error } = await supabase
+    const { error, count } = await supabase
       .from("transaksi")
-      .update(payload as never)
-      .eq("id_transaksi", transactionId);
+      .update(payload as never, { count: "exact" })
+      .eq("id_transaksi", transactionId)
+      .is("tanggal_kembali", null);
 
     if (!error) {
-      return true;
+      return Boolean(count);
     }
   }
 
@@ -343,7 +353,7 @@ export async function processTransactionReturn(
   items: ReturnItemInput[],
   note = ""
 ): Promise<TransactionActionState> {
-  await requireAdminAction();
+  const actor = await requireAdminAction();
 
   if (!Number.isInteger(transactionId) || transactionId <= 0) {
     return { error: "Transaksi tidak valid.", success: "" };
@@ -434,6 +444,13 @@ export async function processTransactionReturn(
             success: "",
           };
         }
+        if (update.statuses.includes("dikeluarkan")) {
+          await recordAuditEvent({
+            event: "COPY_REMOVED_ON_RETURN",
+            actor,
+            target: { type: "copy", id: copyId },
+          });
+        }
       }
     }
   }
@@ -449,6 +466,17 @@ export async function processTransactionReturn(
       success: "",
     };
   }
+
+  await recordAuditEvent({
+    event: "RETURN_PROCESSED",
+    actor,
+    target: { type: "transaction", id: transactionId },
+    metrics: {
+      quantity: items.reduce((total, item) => total + item.quantity, 0),
+      damaged: items.reduce((total, item) => total + item.damaged, 0),
+      lost: items.reduce((total, item) => total + item.lost, 0),
+    },
+  });
 
   revalidatePath("/admin/pengembalian");
   revalidatePath("/siswa/peminjaman");

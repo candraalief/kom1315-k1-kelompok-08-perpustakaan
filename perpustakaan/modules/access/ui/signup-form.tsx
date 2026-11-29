@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { signupSiswa, type SignupFormState } from "@/app/actions/auth";
+import { useAttemptCountdown } from "./use-attempt-countdown";
 import { PasswordInput } from "@/modules/access/ui/password-input";
 
 const initialState: SignupFormState = {
@@ -45,6 +46,7 @@ export function SignupForm({
   returnLabel?: string;
 }) {
   const [state, formAction, pending] = useActionState(signupSiswa, initialState);
+  const attempt = useAttemptCountdown(state?.attempt);
   const [fields, setFields] = useState<SignupFields>(initialFields);
   const successReturnHref = state?.returnTo || returnHref;
   const successReturnsToPublicAttendance = successReturnHref === "/public/absensi";
@@ -187,7 +189,7 @@ export function SignupForm({
         <div className="md:col-span-2">
           {state?.error ? (
             <p className="break-words rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-              {state.error}
+              {state.error} {attempt.message}
             </p>
           ) : null}
 
@@ -201,7 +203,7 @@ export function SignupForm({
         <div className="md:col-span-2">
           <button
             type="submit"
-            disabled={pending}
+            disabled={pending || attempt.blocked}
             className="inline-flex min-h-[44px] w-full items-center justify-center rounded-2xl bg-[#145da0] px-5 py-3 text-sm font-medium text-white transition hover:bg-[#0f4f8a] disabled:cursor-not-allowed disabled:bg-zinc-400"
           >
             {pending ? "Mengirim pendaftaran..." : "Daftarkan akun siswa"}

@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { recordAuditEvent } from "./audit";
 import { getServerSupabaseClient } from "@/lib/supabase-server";
 
 export type SignupState = {
@@ -220,21 +221,32 @@ export async function registerSiswaAccount(formData: FormData): Promise<SignupSt
   const passwordHash = await bcrypt.hash(password, 10);
   const supabase = getServerSupabaseClient();
 
-  const { error } = await supabase.from("siswa").insert({
-    nama,
-    nis,
-    nisn,
-    tahun_masuk: Number(tahunMasuk),
-    nomor_whatsapp: nomorWhatsapp,
-    email,
-    username,
-    password: passwordHash,
-    kelas,
-    status_keanggotaan: "menunggu_verifikasi",
-  } as never);
+  const { data, error } = await supabase
+    .from("siswa")
+    .insert({
+      nama,
+      nis,
+      nisn,
+      tahun_masuk: Number(tahunMasuk),
+      nomor_whatsapp: nomorWhatsapp,
+      email,
+      username,
+      password: passwordHash,
+      kelas,
+      status_keanggotaan: "menunggu_verifikasi",
+    } as never)
+    .select("id_siswa")
+    .single<{ id_siswa: number }>();
 
   if (error) {
     throw new Error(`Failed to register siswa: ${error.message}`);
+  }
+
+  if (data) {
+    await recordAuditEvent({
+      event: "STUDENT_REGISTERED",
+      target: { type: "student", id: data.id_siswa },
+    });
   }
 
   return {

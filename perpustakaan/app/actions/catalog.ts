@@ -1,5 +1,6 @@
 "use server";
 
+import { recordAuditEvent } from "@/modules/access/lib/audit";
 import { revalidatePath } from "next/cache";
 import { getServerSupabaseClient } from "@/lib/supabase-server";
 import { getSessionUser } from "@/modules/access/lib/session";
@@ -43,6 +44,8 @@ async function requireAdminAction() {
   if (!sessionUser || sessionUser.role !== "admin") {
     throw new Error("Unauthorized");
   }
+
+  return sessionUser;
 }
 
 function readTrimmed(formData: FormData, key: string) {
@@ -522,16 +525,16 @@ async function updateCopyAsRemoved(
   ]);
 
   for (const payload of payloads) {
-    const { error } = await supabase
+    const { error, count } = await supabase
       .from(table)
-      .update(payload as never)
+      .update(payload as never, { count: "exact" })
       .eq(idColumn, idValue);
 
-    if (!error) {
+    if (!error && count) {
       return { success: true, error: "" };
     }
 
-    lastError = error.message;
+    lastError = error?.message ?? "Eksemplar tidak ditemukan.";
   }
 
   return { success: false, error: lastError };
@@ -598,7 +601,7 @@ export async function createCatalogGenre(
   _prevState: CatalogActionState | undefined,
   formData: FormData
 ): Promise<CatalogActionState> {
-  await requireAdminAction();
+  const actor = await requireAdminAction();
 
   const name = readTrimmed(formData, "nama_genre");
   const description = readTrimmed(formData, "deskripsi_genre");
@@ -620,9 +623,20 @@ export async function createCatalogGenre(
 
   for (const table of ["genre", "genres"]) {
     for (const payload of genrePayloads(name, description)) {
-      const { error } = await supabase.from(table).insert(payload as never);
+      const { data, error } = await supabase
+        .from(table)
+        .insert(payload as never)
+        .select("*")
+        .single<Record<string, unknown>>();
 
-      if (!error) {
+      if (!error && data) {
+        const rawId = data.id_genre ?? data.genre_id ?? data.id;
+        const id = typeof rawId === "string" || typeof rawId === "number" ? rawId : undefined;
+        await recordAuditEvent({
+          event: "GENRE_CREATED",
+          actor,
+          target: { type: "genre", id: id },
+        });
         revalidatePath("/admin/buku");
         revalidatePath("/admin/buku/tambah");
         return { error: "", success: "Genre berhasil ditambahkan." };
@@ -642,7 +656,7 @@ export async function updateCatalogGenre(
   name: string,
   description: string
 ): Promise<CatalogActionState> {
-  await requireAdminAction();
+  const actor = await requireAdminAction();
 
   const id = genreId.trim();
   const nextName = name.trim();
@@ -681,6 +695,11 @@ export async function updateCatalogGenre(
           .limit(1);
 
         if (!error && data && data.length > 0) {
+          await recordAuditEvent({
+            event: "GENRE_UPDATED",
+            actor,
+            target: { type: "genre", id: id },
+          });
           revalidatePath("/admin/buku");
           revalidatePath("/admin/buku/tambah");
           return { error: "", success: "Genre berhasil diperbarui." };
@@ -699,7 +718,7 @@ export async function updateCatalogGenre(
 export async function deleteCatalogGenre(
   genreId: string
 ): Promise<CatalogActionState> {
-  await requireAdminAction();
+  const actor = await requireAdminAction();
 
   const id = genreId.trim();
 
@@ -723,6 +742,11 @@ export async function deleteCatalogGenre(
         .limit(1);
 
       if (!error && data && data.length > 0) {
+        await recordAuditEvent({
+          event: "GENRE_DELETED",
+          actor,
+          target: { type: "genre", id: id },
+        });
         revalidatePath("/admin/buku");
         revalidatePath("/admin/buku/tambah");
         return { error: "", success: "Genre berhasil dihapus." };
@@ -746,7 +770,7 @@ export async function createCatalogBook(
   _prevState: CatalogActionState | undefined,
   formData: FormData
 ): Promise<CatalogActionState> {
-  await requireAdminAction();
+  const actor = await requireAdminAction();
 
   const title = readTrimmed(formData, "judul");
   const author = readTrimmed(formData, "penulis");
@@ -889,6 +913,12 @@ export async function createCatalogBook(
     ]);
   }
 
+  await recordAuditEvent({
+    event: "BOOK_CREATED",
+    actor,
+    target: { type: "book", id: Number.isFinite(bookId) ? bookId : undefined },
+    metrics: { quantity: initialCopies },
+  });
   revalidatePath("/admin/buku");
   revalidatePath("/admin/buku/tambah");
   revalidatePath("/public/katalog");
@@ -904,7 +934,7 @@ export async function updateCatalogBook(
   _prevState: CatalogActionState | undefined,
   formData: FormData
 ): Promise<CatalogActionState> {
-  await requireAdminAction();
+  const actor = await requireAdminAction();
 
   const bookId = Number(readTrimmed(formData, "id_buku"));
   const title = readTrimmed(formData, "judul");
@@ -937,7 +967,7 @@ export async function updateCatalogBook(
     return { error: cover.error, success: "" };
   }
 
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("buku")
     .update({
       judul: title,
@@ -949,9 +979,10 @@ export async function updateCatalogBook(
       deskripsi: description || null,
       deskripsi_buku: description || null,
       foto_url: cover.coverUrl,
-    } as never)
+    } as never, { count: "exact" })
     .eq("id_buku", bookId);
   let coverSaved = !error;
+  let updatedCount = count;
 
   if (error) {
     const fallbackWithBookDescription = await supabase
@@ -965,10 +996,17 @@ export async function updateCatalogBook(
         lokasi_rak: shelfLocation || null,
         deskripsi_buku: description || null,
         foto_url: cover.coverUrl,
-      } as never)
+      } as never, { count: "exact" })
       .eq("id_buku", bookId);
 
     if (!fallbackWithBookDescription.error) {
+      if (fallbackWithBookDescription.count) {
+        await recordAuditEvent({
+          event: "BOOK_UPDATED",
+          actor,
+          target: { type: "book", id: bookId },
+        });
+      }
       if (hasDifferentStoredCover(previousCoverUrl, cover.coverUrl)) {
         await removeStoredBookCover(supabase, previousCoverUrl);
       }
@@ -991,10 +1029,17 @@ export async function updateCatalogBook(
         tahun_terbit: year,
         lokasi_rak: shelfLocation || null,
         foto_url: cover.coverUrl,
-      } as never)
+      } as never, { count: "exact" })
       .eq("id_buku", bookId);
 
     if (!fallbackWithCover.error) {
+      if (fallbackWithCover.count) {
+        await recordAuditEvent({
+          event: "BOOK_UPDATED",
+          actor,
+          target: { type: "book", id: bookId },
+        });
+      }
       if (hasDifferentStoredCover(previousCoverUrl, cover.coverUrl)) {
         await removeStoredBookCover(supabase, previousCoverUrl);
       }
@@ -1016,7 +1061,7 @@ export async function updateCatalogBook(
         isbn: isbn || null,
         tahun_terbit: year,
         lokasi_rak: shelfLocation || null,
-      } as never)
+      } as never, { count: "exact" })
       .eq("id_buku", bookId);
 
     if (fallback.error) {
@@ -1025,6 +1070,7 @@ export async function updateCatalogBook(
       return { error: `Gagal memperbarui buku: ${fallback.error.message}`, success: "" };
     }
 
+    updatedCount = fallback.count;
     coverSaved = false;
   }
 
@@ -1034,6 +1080,14 @@ export async function updateCatalogBook(
 
   if (!coverSaved) {
     await removeBookCoverPath(supabase, cover.coverPath);
+  }
+
+  if (updatedCount) {
+    await recordAuditEvent({
+      event: "BOOK_UPDATED",
+      actor,
+      target: { type: "book", id: bookId },
+    });
   }
 
   revalidatePath("/admin/buku");
@@ -1106,7 +1160,7 @@ export async function addCatalogCopies(
   bookId: number,
   quantity: number
 ): Promise<CatalogActionState> {
-  await requireAdminAction();
+  const actor = await requireAdminAction();
 
   if (!Number.isInteger(bookId) || bookId <= 0) {
     return { error: "Buku tidak valid.", success: "" };
@@ -1129,6 +1183,13 @@ export async function addCatalogCopies(
   }
 
   await updateBookStock(bookId, parsedQuantity);
+  await recordAuditEvent({
+    event: "COPIES_ADDED",
+    actor,
+    target: { type: "book", id: bookId },
+    metrics: { quantity: parsedQuantity },
+  });
+
 
   revalidatePath("/admin/buku");
   revalidatePath("/admin/buku/tambah");
@@ -1142,7 +1203,7 @@ export async function addCatalogCopies(
 }
 
 export async function deleteCatalogBook(bookId: number): Promise<CatalogActionState> {
-  await requireAdminAction();
+  const actor = await requireAdminAction();
 
   if (!Number.isInteger(bookId) || bookId <= 0) {
     return { error: "Buku tidak valid.", success: "" };
@@ -1162,7 +1223,7 @@ export async function deleteCatalogBook(bookId: number): Promise<CatalogActionSt
 
   await Promise.all([removeBookCopies(bookId), removeBookGenres(bookId)]);
 
-  const { error } = await supabase.from("buku").delete().eq("id_buku", bookId);
+  const { error, count } = await supabase.from("buku").delete({ count: "exact" }).eq("id_buku", bookId);
 
   if (error) {
     const isRelationError =
@@ -1182,6 +1243,14 @@ export async function deleteCatalogBook(bookId: number): Promise<CatalogActionSt
     return { error: `Gagal menghapus buku: ${error.message}`, success: "" };
   }
 
+  if (count) {
+    await recordAuditEvent({
+      event: "BOOK_DELETED",
+      actor,
+      target: { type: "book", id: bookId },
+    });
+  }
+
   await removeStoredBookCover(supabase, existingCoverUrl);
 
   revalidatePath("/admin/buku");
@@ -1197,7 +1266,7 @@ export async function removeCatalogCopies(
   quantity: number,
   reason: string
 ): Promise<CatalogActionState> {
-  await requireAdminAction();
+  const actor = await requireAdminAction();
 
   if (!Number.isInteger(bookId) || bookId <= 0) {
     return { error: "Buku tidak valid.", success: "" };
@@ -1250,11 +1319,8 @@ export async function removeCatalogCopies(
       const copyId = readCopyRowId(copy);
 
       if (!copyId) {
-        return {
-          error:
-            "Eksemplar tidak memiliki kolom ID yang dikenali, sehingga belum bisa dikeluarkan dari UI.",
-          success: "",
-        };
+        lastUpdateError = "Eksemplar tidak memiliki kolom ID yang dikenali.";
+        break;
       }
 
       const updated = await updateCopyAsRemoved(
@@ -1270,6 +1336,15 @@ export async function removeCatalogCopies(
       } else {
         lastUpdateError = updated.error;
       }
+    }
+
+    if (updatedCount > 0) {
+      await recordAuditEvent({
+        event: "COPIES_REMOVED",
+        actor,
+        target: { type: "book", id: bookId },
+        metrics: { quantity: updatedCount },
+      });
     }
 
     if (updatedCount !== parsedQuantity) {

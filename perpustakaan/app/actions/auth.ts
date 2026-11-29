@@ -1,6 +1,12 @@
 "use server";
 
 import bcrypt from "bcryptjs";
+import { recordAuditEvent } from "@/modules/access/lib/audit";
+import {
+  ATTEMPT_LIMIT_MESSAGE,
+  takeAuthAttempt,
+  type AttemptStatus,
+} from "@/modules/access/lib/auth-attempts";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getServerSupabaseClient } from "@/lib/supabase-server";
@@ -26,16 +32,18 @@ import {
 
 export type LoginState = {
   error: string;
+  attempt?: AttemptStatus;
 };
 export type PublicSessionPasswordState = {
   error: string;
+  attempt?: AttemptStatus;
   success: string;
 };
 export type LogoutState = {
   error: string;
 };
 
-export type SignupFormState = SignupState;
+export type SignupFormState = SignupState & { attempt?: AttemptStatus };
 export type PasswordResetState = {
   error: string;
   success: string;
@@ -115,11 +123,18 @@ export async function loginFromHome(
   let sessionUser;
 
   try {
+    const { allowed, attempt } = await takeAuthAttempt("login");
+    if (!allowed) {
+      return { error: ATTEMPT_LIMIT_MESSAGE, attempt };
+    }
+
     sessionUser = await findSessionUserByCredentials(identifier, password);
 
     if (!sessionUser) {
+      await recordAuditEvent({ event: "LOGIN_FAILURE", channel: "account" });
       return {
         error: "Login gagal. Periksa kembali identifier dan password.",
+        attempt,
       };
     }
 
@@ -148,15 +163,25 @@ export async function loginFromHome(
     };
   }
 
+  await recordAuditEvent({ event: "LOGIN_SUCCESS", channel: "account", actor: sessionUser });
   redirectByRole(sessionUser.role);
 }
 
 export async function signupSiswa(
   _prevState: SignupFormState | undefined,
   formData: FormData
-) {
+): Promise<SignupFormState> {
   try {
+    const { allowed, attempt } = await takeAuthAttempt("signup");
+    if (!allowed) {
+      return { error: ATTEMPT_LIMIT_MESSAGE, success: "", attempt };
+    }
+
     const state = await registerSiswaAccount(formData);
+    if (state.error) {
+      return { ...state, attempt };
+    }
+
     revalidatePath("/admin");
     revalidatePath("/public");
     revalidatePath("/public/absensi");
@@ -181,13 +206,24 @@ export async function approveSiswaRegistration(siswaId: number) {
 
   const supabase = getServerSupabaseClient();
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("siswa")
     .update({ status_keanggotaan: "aktif" } as never)
-    .eq("id_siswa", siswaId);
+    .eq("id_siswa", siswaId)
+    .eq("status_keanggotaan", "menunggu_verifikasi")
+    .select("id_siswa")
+    .maybeSingle<{ id_siswa: number }>();
 
   if (error) {
     throw new Error(`Failed to approve siswa: ${error.message}`);
+  }
+
+  if (data) {
+    await recordAuditEvent({
+      event: "STUDENT_APPROVED",
+      actor: sessionUser,
+      target: { type: "student", id: data.id_siswa },
+    });
   }
 
   revalidatePath("/admin");
@@ -367,7 +403,7 @@ export async function createSiswaByAdmin(
     }
 
     const supabase = getServerSupabaseClient();
-    const { error } = await supabase.from("siswa").insert({
+    const { data, error } = await supabase.from("siswa").insert({
       nama,
       nis,
       nisn,
@@ -378,13 +414,23 @@ export async function createSiswaByAdmin(
       nomor_whatsapp: nomorWhatsapp,
       status_keanggotaan: statusKeanggotaan,
       password: null,
-    } as never);
+    } as never)
+      .select("id_siswa")
+      .single<{ id_siswa: number }>();
 
     if (error) {
       return {
         error: `Gagal menambah siswa: ${error.message}`,
         success: "",
       };
+    }
+
+    if (data) {
+      await recordAuditEvent({
+        event: "STUDENT_CREATED",
+        target: { type: "student", id: data.id_siswa },
+        actor: sessionUser,
+      });
     }
 
     revalidatePath("/admin/anggota");
@@ -480,7 +526,7 @@ export async function updateSiswaByAdmin(
     }
 
     const supabase = getServerSupabaseClient();
-    const { error } = await supabase
+    const { error, count } = await supabase
       .from("siswa")
       .update({
         nama,
@@ -492,7 +538,7 @@ export async function updateSiswaByAdmin(
         tahun_masuk: parsedTahunMasuk,
         nomor_whatsapp: nomorWhatsapp,
         status_keanggotaan: statusKeanggotaan,
-      } as never)
+      } as never, { count: "exact" })
       .eq("id_siswa", siswaId);
 
     if (error) {
@@ -500,6 +546,14 @@ export async function updateSiswaByAdmin(
         error: `Gagal memperbarui siswa: ${error.message}`,
         success: "",
       };
+    }
+
+    if (count) {
+      await recordAuditEvent({
+        event: "STUDENT_UPDATED",
+        target: { type: "student", id: siswaId },
+        actor: sessionUser,
+      });
     }
 
     revalidatePath("/admin/anggota");
@@ -539,13 +593,22 @@ export async function rejectSiswaRegistration(siswaId: number) {
   }
 
   const supabase = getServerSupabaseClient();
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("siswa")
-    .delete()
-    .eq("id_siswa", siswaId);
+    .delete({ count: "exact" })
+    .eq("id_siswa", siswaId)
+    .eq("status_keanggotaan", "menunggu_verifikasi");
 
   if (error) {
     throw new Error(`Failed to reject siswa: ${error.message}`);
+  }
+
+  if (count) {
+    await recordAuditEvent({
+      event: "STUDENT_REJECTED",
+      target: { type: "student", id: siswaId },
+      actor: sessionUser,
+    });
   }
 
   revalidatePath("/admin/anggota");
@@ -561,7 +624,7 @@ export async function deleteSiswaByAdmin(
   }
 
   const supabase = getServerSupabaseClient();
-  const { error } = await supabase.from("siswa").delete().eq("id_siswa", siswaId);
+  const { error, count } = await supabase.from("siswa").delete({ count: "exact" }).eq("id_siswa", siswaId);
 
   if (error) {
     if (isForeignKeyConstraintError(error)) {
@@ -578,6 +641,14 @@ export async function deleteSiswaByAdmin(
       deleted: false,
       blockedByTransactions: false,
     };
+  }
+
+  if (count) {
+    await recordAuditEvent({
+      event: "STUDENT_DELETED",
+      target: { type: "student", id: siswaId },
+      actor: sessionUser,
+    });
   }
 
   revalidatePath("/admin/anggota");
@@ -597,13 +668,21 @@ export async function deactivateSiswaByAdmin(siswaId: number) {
   }
 
   const supabase = getServerSupabaseClient();
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("siswa")
-    .update({ status_keanggotaan: "nonaktif" } as never)
+    .update({ status_keanggotaan: "nonaktif" } as never, { count: "exact" })
     .eq("id_siswa", siswaId);
 
   if (error) {
     throw new Error(`Failed to deactivate siswa: ${error.message}`);
+  }
+
+  if (count) {
+    await recordAuditEvent({
+      event: "STUDENT_DEACTIVATED",
+      target: { type: "student", id: siswaId },
+      actor: sessionUser,
+    });
   }
 
   revalidatePath("/admin/anggota");
@@ -625,13 +704,21 @@ export async function updateSiswaPassword(siswaId: number, formData: FormData) {
   const passwordHash = await bcrypt.hash(newPassword, 10);
   const supabase = getServerSupabaseClient();
 
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("siswa")
-    .update({ password: passwordHash } as never)
+    .update({ password: passwordHash } as never, { count: "exact" })
     .eq("id_siswa", siswaId);
 
   if (error) {
     throw new Error(`Failed to update siswa password: ${error.message}`);
+  }
+
+  if (count) {
+    await recordAuditEvent({
+      event: "STUDENT_PASSWORD_CHANGED",
+      target: { type: "student", id: siswaId },
+      actor: sessionUser,
+    });
   }
 
   revalidatePath("/admin");
@@ -646,13 +733,21 @@ export async function clearSiswaPassword(siswaId: number) {
 
   const supabase = getServerSupabaseClient();
 
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("siswa")
-    .update({ password: null } as never)
+    .update({ password: null } as never, { count: "exact" })
     .eq("id_siswa", siswaId);
 
   if (error) {
     throw new Error(`Failed to clear siswa password: ${error.message}`);
+  }
+
+  if (count) {
+    await recordAuditEvent({
+      event: "STUDENT_PASSWORD_CLEARED",
+      target: { type: "student", id: siswaId },
+      actor: sessionUser,
+    });
   }
 
   revalidatePath("/admin/anggota");
@@ -724,13 +819,20 @@ export async function resetSiswaPassword(
     const passwordHash = await bcrypt.hash(newPassword, 10);
     const supabase = getServerSupabaseClient();
 
-    const { error } = await supabase
+    const { error, count } = await supabase
       .from("siswa")
-      .update({ password: passwordHash } as never)
+      .update({ password: passwordHash } as never, { count: "exact" })
       .eq("id_siswa", siswa.id_siswa);
 
     if (error) {
       throw new Error(`Failed to reset siswa password: ${error.message}`);
+    }
+
+    if (count) {
+      await recordAuditEvent({
+        event: "STUDENT_PASSWORD_RESET",
+        target: { type: "student", id: siswa.id_siswa },
+      });
     }
 
     return {
@@ -854,7 +956,7 @@ export async function updateOwnSiswaProfile(
     };
   }
 
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("siswa")
     .update({
       nama,
@@ -862,7 +964,7 @@ export async function updateOwnSiswaProfile(
       email,
       kelas,
       nomor_whatsapp: nomorWhatsapp,
-    } as never)
+    } as never, { count: "exact" })
     .eq("id_siswa", sessionUser.id);
 
   if (error) {
@@ -870,6 +972,14 @@ export async function updateOwnSiswaProfile(
       error: `Gagal memperbarui profil siswa: ${error.message}`,
       success: "",
     };
+  }
+
+  if (count) {
+    await recordAuditEvent({
+      event: "STUDENT_UPDATED",
+      target: { type: "student", id: sessionUser.id },
+      actor: sessionUser,
+    });
   }
 
   await createSession({
@@ -991,9 +1101,9 @@ export async function updateOwnAdminProfile(
       payload[schema.telephoneColumn] = nomorTelephone;
     }
 
-    const { error } = await supabase
+    const { error, count } = await supabase
       .from("admin")
-      .update(payload as never)
+      .update(payload as never, { count: "exact" })
       .eq("id_admin", sessionUser.id);
 
     if (error) {
@@ -1001,6 +1111,14 @@ export async function updateOwnAdminProfile(
         error: `Gagal memperbarui profil admin: ${error.message}`,
         success: "",
       };
+    }
+
+    if (count) {
+      await recordAuditEvent({
+        event: "ADMIN_UPDATED",
+        target: { type: "admin", id: sessionUser.id },
+        actor: sessionUser,
+      });
     }
 
     await createSession({
@@ -1119,9 +1237,9 @@ export async function updateAdminAccount(
       payload.password = await bcrypt.hash(password, 10);
     }
 
-    const { error } = await supabase
+    const { error, count } = await supabase
       .from("admin")
-      .update(payload as never)
+      .update(payload as never, { count: "exact" })
       .eq("id_admin", adminId);
 
     if (error) {
@@ -1129,6 +1247,21 @@ export async function updateAdminAccount(
         error: `Gagal memperbarui data admin: ${error.message}`,
         success: "",
       };
+    }
+
+    if (count) {
+      await recordAuditEvent({
+        event: "ADMIN_UPDATED",
+        target: { type: "admin", id: adminId },
+        actor: sessionUser,
+      });
+      if (password) {
+        await recordAuditEvent({
+          event: "ADMIN_PASSWORD_CHANGED",
+          target: { type: "admin", id: adminId },
+          actor: sessionUser,
+        });
+      }
     }
 
     if (adminId === sessionUser.id) {
@@ -1240,13 +1373,25 @@ export async function createAdminAccount(
       payload[schema.telephoneColumn] = nomorTelephone;
     }
 
-    const { error } = await supabase.from("admin").insert(payload as never);
+    const { data, error } = await supabase
+      .from("admin")
+      .insert(payload as never)
+      .select("id_admin")
+      .single<{ id_admin: number }>();
 
     if (error) {
       return {
         error: `Gagal membuat akun admin: ${error.message}`,
         success: "",
       };
+    }
+
+    if (data) {
+      await recordAuditEvent({
+        event: "ADMIN_CREATED",
+        target: { type: "admin", id: data.id_admin },
+        actor: sessionUser,
+      });
     }
 
     revalidatePath("/admin/profil");
@@ -1298,13 +1443,21 @@ export async function deleteAdminAccount(
   }
 
   const supabase = getServerSupabaseClient();
-  const { error } = await supabase.from("admin").delete().eq("id_admin", adminId);
+  const { error, count } = await supabase.from("admin").delete({ count: "exact" }).eq("id_admin", adminId);
 
   if (error) {
     return {
       error: `Gagal menghapus admin: ${error.message}`,
       success: "",
     };
+  }
+
+  if (count) {
+    await recordAuditEvent({
+      event: "ADMIN_DELETED",
+      target: { type: "admin", id: adminId },
+      actor: sessionUser,
+    });
   }
 
   revalidatePath("/admin/profil");
@@ -1329,11 +1482,18 @@ export async function loginAsPublic(
   }
 
   try {
+    const { allowed, attempt } = await takeAuthAttempt("public");
+    if (!allowed) {
+      return { error: ATTEMPT_LIMIT_MESSAGE, success: "", attempt };
+    }
+
     const isPasswordValid = await verifyPublicSessionPassword(password);
 
     if (!isPasswordValid) {
+      await recordAuditEvent({ event: "LOGIN_FAILURE", channel: "public" });
       return {
         error: "Password publik tidak sesuai.",
+        attempt,
         success: "",
       };
     }
@@ -1347,12 +1507,14 @@ export async function loginAsPublic(
     };
   }
 
-  await createSession({
+  const sessionUser: SessionUser = {
     id: 0,
     role: "public",
     name: "Monitor Publik",
     identifier: "public",
-  });
+  };
+  await createSession(sessionUser);
+  await recordAuditEvent({ event: "LOGIN_SUCCESS", channel: "public", actor: sessionUser });
 
   redirect("/public");
 }
@@ -1398,6 +1560,12 @@ export async function changePublicSessionPassword(
     await updatePublicSessionPassword({
       password: newPassword,
       adminId: sessionUser.id,
+    });
+
+    await recordAuditEvent({
+      event: "PUBLIC_PASSWORD_CHANGED",
+      target: { type: "public_access" },
+      actor: sessionUser,
     });
 
     revalidatePath("/admin");
@@ -1451,5 +1619,8 @@ export async function logoutUser(
   }
 
   await clearSession();
+  if (sessionUser) {
+    await recordAuditEvent({ event: "LOGOUT", actor: sessionUser });
+  }
   redirect("/");
 }

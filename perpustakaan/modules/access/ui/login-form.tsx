@@ -8,6 +8,7 @@ import {
   type LoginState,
   type PublicSessionPasswordState,
 } from "@/app/actions/auth";
+import { useAttemptCountdown } from "./use-attempt-countdown";
 import { PasswordInput } from "@/modules/access/ui/password-input";
 
 type LoginFormProps = {
@@ -30,6 +31,8 @@ export function LoginForm({ title, description }: LoginFormProps) {
     loginAsPublic,
     initialPublicState
   );
+  const attempt = useAttemptCountdown(state?.attempt);
+  const publicAttempt = useAttemptCountdown(publicState?.attempt);
   const [publicModalOpen, setPublicModalOpen] = useState(false);
   const publicPasswordRef = useRef<HTMLInputElement>(null);
 
@@ -118,13 +121,13 @@ export function LoginForm({ title, description }: LoginFormProps) {
 
         {state?.error ? (
           <p className="break-words rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {state.error}
+            {state.error} {attempt.message}
           </p>
         ) : null}
 
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || attempt.blocked}
           className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md bg-[#145da0] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#0f4f8a] disabled:cursor-not-allowed disabled:bg-zinc-400"
         >
           {pending ? "Memverifikasi..." : "Masuk"}
@@ -197,12 +200,12 @@ export function LoginForm({ title, description }: LoginFormProps) {
               />
               {publicState?.error ? (
                 <p className="break-words rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                  {publicState.error}
+                  {publicState.error} {publicAttempt.message}
                 </p>
               ) : null}
               <button
                 type="submit"
-                disabled={publicPending}
+                disabled={publicPending || publicAttempt.blocked}
                 className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md bg-[#145da0] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#0f4f8a] disabled:cursor-not-allowed disabled:bg-zinc-400"
               >
                 {publicPending ? "Memverifikasi..." : "Masuk ke Publik"}

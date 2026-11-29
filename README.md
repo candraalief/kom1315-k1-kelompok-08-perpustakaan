@@ -10,7 +10,7 @@ Dikerjakan oleh **Kelompok 8, kelas K1** untuk mata kuliah **Keamanan Informasi*
 
 | Komponen | Penerapan di sistem | File utama |
 |---|---|---|
-| Authentication | Login admin dan siswa dengan password yang di-hash bcrypt. Siswa hanya bisa masuk kalau akunnya sudah diverifikasi admin (`status_keanggotaan = aktif`). Mode publik dilindungi password tersendiri. Session disimpan di cookie `httpOnly`, `sameSite=lax`, kedaluwarsa 8 jam. | `modules/access/lib/database-auth.ts`, `modules/access/lib/session.ts`, `app/actions/auth.ts` |
+| Authentication | Login admin dan siswa dengan password yang di-hash bcrypt. Siswa hanya bisa masuk kalau akunnya sudah diverifikasi admin (`status_keanggotaan = aktif`). Mode publik dilindungi password tersendiri. Cookie HttpOnly berisi token acak. Server memeriksa hash SHA-256 token dan masa berlaku 8 jam. Login akun, login publik, dan pendaftaran masing-masing dibatasi tiga percobaan dengan jeda 30 detik setelah percobaan ketiga. | `modules/access/lib/database-auth.ts`, `modules/access/lib/session.ts`, `app/actions/auth.ts` |
 | Authorization | Pembatasan akses berdasarkan peran (admin, siswa, publik) di setiap halaman lewat `requireRole`. Pengelolaan akun admin hanya untuk superadmin (`id_admin = 0`). Siswa dan publik hanya melihat katalog dalam mode baca, dan data peminjam disamarkan untuk mereka. | `modules/access/lib/guards.ts`, `modules/access/lib/admin-profile.ts` |
 | Accounting | Setiap transaksi peminjaman mencatat siswa, admin yang memproses, waktu pinjam, jatuh tempo, dan waktu kembali. Absensi mencatat kunjungan siswa dan pengunjung umum. Semua bisa direkap lewat menu Laporan (PDF/Excel). | `supabase/sql/create_tables.sql`, `modules/library/lib/reports.ts`, `app/actions/attendance.ts` |
 
@@ -223,7 +223,7 @@ Hapus folder `.next`, lalu jalankan `npm run dev` lagi. Kalau belum beres, hapus
 
 - Next.js yang dipakai versi baru dan ada perubahan dibanding versi lama. Baca dokumentasi di `node_modules/next/dist/docs/` sebelum mengubah routing atau konvensi file.
 - Session disimpan di cookie `perpustakaan_session`. Isinya saat ini hanya di-encode base64 dan belum ditandatangani, jadi secara teori cookie bisa dipalsukan. Ini keterbatasan yang diketahui, dan perbaikannya (session bertanda tangan HMAC/JWT atau library auth) menjadi bahan pengembangan lanjutan.
-- Di sisi accounting, sistem mencatat transaksi dan absensi, tapi belum ada tabel audit log khusus untuk aksi seperti login gagal, ubah password, atau hapus data.
+- Audit mencatat autentikasi, perubahan akun dan password, katalog dan eksemplar, transaksi, serta absensi. Lihat [panduan migrasi dan pemeriksaan log](db/README.md).
 - Beberapa loader data masih punya fallback ke nama tabel lama (`genres`, `book_copies`, dan sebagainya). Database baru dari `create_tables.sql` tidak butuh itu, tapi kodenya belum dibersihkan.
 
 ## Tim
