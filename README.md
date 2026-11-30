@@ -144,7 +144,7 @@ Pengujian dengan akun demo dilakukan lewat peramban, langkahnya ada di [tests/RE
 Laporan teknis PDF dan PPT akhir tersedia di folder `docs`:
 
 - [Laporan Akhir PDF](docs/Laporan-Akhir-PBL-KOM1315-K1-Kelompok-08-Perpustakaan.pdf)
-- [Presentasi PPT](docs/PPT-PBL-KOM1315-K1-Kelompok-09-Perpustakaan.pdf)
+- [Presentasi PPT](docs/PPT-PBL-KOM1315-K1-Kelompok-08-Perpustakaan.pdf)
 
 ## Bila ada masalah
 
