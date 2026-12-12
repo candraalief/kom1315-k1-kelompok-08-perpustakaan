@@ -147,7 +147,7 @@ Laporan teknis PDF dan PPT akhir tersedia di folder `docs`:
 - [Presentasi PPT](docs/PPT-PBL-KOM1315-K1-Kelompok-08-Perpustakaan.pdf)
 
 ## Link Video Demo
-https://youtu.be/84Laut3awlk
+https://drive.google.com/file/d/11geScNJfrzlAhfYJ40RpgVvRvbHls2nB/view?usp=drivesdk
 
 ## Bila ada masalah
 
