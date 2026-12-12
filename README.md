@@ -146,6 +146,9 @@ Laporan teknis PDF dan PPT akhir tersedia di folder `docs`:
 - [Laporan Akhir PDF](docs/Laporan-Akhir-PBL-KOM1315-K1-Kelompok-08-Perpustakaan.pdf)
 - [Presentasi PPT](docs/PPT-PBL-KOM1315-K1-Kelompok-08-Perpustakaan.pdf)
 
+## Link Video Demo
+https://youtu.be/84Laut3awlk
+
 ## Bila ada masalah
 
 - **`Missing Supabase server credentials`**: `.env.local` belum ada, salah folder, atau nama variabel salah. Letakkan di folder `perpustakaan`, lalu restart `npm run dev`.
